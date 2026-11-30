@@ -1,0 +1,2 @@
+# 服务器多 worker / 多容器部署需要；单 worker 用不到
+redis>=5,<7

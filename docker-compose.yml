@@ -1,0 +1,59 @@
+# 服务器一键起：
+#   cp .env.server .env && 填好凭证与 BOT_DOMAIN
+#   docker compose up -d --build
+#   docker compose logs -f app
+services:
+  app:
+    build: .
+    env_file: .env
+    environment:
+      QQ_REDIS_URL: redis://redis:6379/0
+      HOST: 0.0.0.0
+      PORT: "8080"
+    expose:
+      - "8080"
+    depends_on:
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+    # 2 workers → 状态层走 Redis（QQ_REDIS_URL 已注入），可安全扩副本
+    command: ["python", "-m", "uvicorn", "deploy.asgi:app",
+              "--host", "0.0.0.0", "--port", "8080", "--workers", "2"]
+    healthcheck:
+      test: ["CMD", "python", "-c",
+             "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8080/healthz',timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  caddy:
+    image: caddy:2-alpine
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddydata:/data
+      - caddyconfig:/config
+    environment:
+      BOT_DOMAIN: ${BOT_DOMAIN}
+    depends_on:
+      - app
+    restart: unless-stopped
+
+volumes:
+  redisdata:
+  caddydata:
+  caddyconfig:

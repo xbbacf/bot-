@@ -1,0 +1,31 @@
+# Caddy 自动申请/续期 Let's Encrypt 证书，需 80/443 可达且域名已解析到本服务器
+# 只放行两段路径：平台回调 + 网站控制端；其余一律 404（含 /healthz）
+{$BOT_DOMAIN:bot.example.com} {
+	@qqbot path /qqbot/callback
+	@admin path /admin /admin/*
+
+	handle @qqbot {
+		# body 原样转发（Ed25519 验签依赖原始字节），X-Signature-* 头默认透传
+		reverse_proxy app:8080
+	}
+
+	handle @admin {
+		# SSE 需要即时输出；Caddy 默认流式转发，flush_interval -1 关闭缓冲
+		reverse_proxy app:8080 {
+			flush_interval -1
+		}
+		# 想再加一层网关密码，取消下面两行注释（密码用 caddy hash-password 生成）
+		# basic_auth {
+		#     admin $2a$14$替换成hash
+		# }
+	}
+
+	handle {
+		respond "Not Found" 404
+	}
+
+	log {
+		output stdout
+		format console
+	}
+}
