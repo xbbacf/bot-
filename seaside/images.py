@@ -33,6 +33,10 @@ PANEL_IMG = {
     "wall": "beacon",
     "register": "dawn",
     "farewell": "farewell",
+    "time": "stars",
+    "rite": "dawn",
+    "co": "beacon",
+    "self": "main",
 }
 
 

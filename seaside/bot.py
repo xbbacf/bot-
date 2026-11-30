@@ -5,7 +5,9 @@
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import logging
+import random
 import re
 import time
 from pathlib import Path
@@ -17,11 +19,13 @@ from .db import open_db
 from .errors import SilentFail
 from .identity import find_account, find_uid, register as register_account, resolve
 from .models import OpenId, Uid
-from . import cards, images
+from . import cards, engine, images
+from . import config as CFG
 from .panel import (BAR, account_snapshot, render_bond_line, render_main,
                     render_main_compact, render_menu)
-from .services import (activity, bond, bottle, capsule, echo_, meet, pending as pending_in,
-                       relation, resonance, rumor, stats, wall, warmth)
+from .services import (activity, bond, bottle, capsule, echo_, extras, meet,
+                       pending as pending_in, relation, resonance, rumor, stats, wall,
+                       warmth)
 from .texts import pick as pick_text, pick_for
 
 log = logging.getLogger("seaside")
@@ -34,6 +38,10 @@ _EMOJI = re.compile("[\U0001F000-\U0001FAFF\u2600-\u27BF\u2B00-\u2BFF\uFE0F\u200
 def _strip_emoji(text: str) -> str:
     return _EMOJI.sub("", text).strip()
 
+
+# 本次触发要顺手带出的待领事件（胶囊、灯、生日…），由 _say 统一并进第一条回复
+_INBOX: contextvars.ContextVar[list[str]] = contextvars.ContextVar("seaside_inbox", default=[])
+
 COMMANDS = {
     "我的", "海边", "菜单", "帮助",
     "投瓶", "捞瓶", "回", "回一句", "放回", "看回音",
@@ -43,16 +51,22 @@ COMMANDS = {
     "失物", "瓶迹", "相识记录", "旧事", "倒影", "感谢",
     "风声", "海况", "海规", "匿名", "低潮", "改名", "简介",
     "我的数据", "注销", "设置", "按钮测试", "bttest",
+    # v2 新增
+    "时空", "仪式", "共写", "自我", "近海", "远海", "盲盒", "潜",
+    "接力", "海葬", "生日", "心情", "只投", "只捞", "都行", "我的潮汐",
+    "点灯", "看灯", "合写", "提议", "我守", "海况",
 }
 # 群里说这些词不会被当成闲聊：无斜杠也认（都是不会出现在正常句子开头的词）
 BARE_SAFE = {"我的", "海边", "菜单", "帮助", "按钮测试", "看回音", "牵绊",
              "余温", "风声", "海况", "捞瓶", "放回", "我的数据", "心意",
              "回响", "榜单", "海图", "海规", "墙", "我的海", "设置",
-             "瓶迹", "相识记录", "旧事", "倒影"}
+             "瓶迹", "相识记录", "旧事", "倒影", "时空", "仪式", "共写",
+             "自我", "看灯", "我的潮汐", "点灯", "海葬"}
 # 带参数的命令：群里必须用 / 开头，免得聊天里被误触发
 WITH_ARGS = {"投瓶", "回", "回一句", "发起绑定", "往来", "解除", "同意",
              "拒绝", "撤销", "时间胶囊", "上墙", "祝愿", "改名", "简介",
-             "注销", "失物", "感谢"}
+             "注销", "失物", "感谢", "近海", "远海", "盲盒", "潜", "接力",
+             "生日", "心情", "只投", "只捞", "都行", "合写", "提议", "我守"}
 
 HELP = (
     "📖 海边 · 指令\n"
@@ -163,6 +177,7 @@ class Seaside:
         try:
             if self._is_duplicate(ev):
                 return False
+            await self._settle(ev)
             if ev.kind == "interaction":
                 data = ev.button_data or ""
                 if not data.startswith("sea:"):
@@ -195,6 +210,11 @@ class Seaside:
                 await self._bump_activity(ev)
                 return False
 
+            # 彩蛋口令：群里直接说这几个词，会得到一句海的回应
+            if not explicit and raw in CFG.EASTER_EGGS:
+                await self._say(ev, respond, f"🌊 {CFG.EASTER_EGGS[raw]}", back=False)
+                return True
+
             if name not in COMMANDS:
                 await self._bump_activity(ev)
                 return False
@@ -209,6 +229,23 @@ class Seaside:
         except Exception:  # noqa: BLE001
             log.exception("海边处理失败")
             return True
+
+    async def _settle(self, ev) -> None:
+        """每次主动触发先结算到期事件（不推送），取到的待领消息随本次回复带出。"""
+        if ev is None or not ev.user_openid:
+            return
+        db = await self.db()
+        uid = await find_uid(db, OpenId(ev.user_openid), self._source(ev))
+        if uid is None:
+            return
+        try:
+            await engine.settle(db, uid)
+            lines = await engine.drain(db, uid, 2)
+        except Exception:                       # noqa: BLE001
+            log.exception("待领事件结算失败")
+            return
+        if lines:
+            _INBOX.set(lines)
 
     def _maybe_waiting(self) -> bool:
         """标记文件存在且在有效期内，才值得去查库。"""
@@ -254,10 +291,42 @@ class Seaside:
 
         _, uid = await self._me(ev)
 
-        if action == "cast":
-            await bottle.cast(db, uid, text)
-            await self._say(ev, respond, f"🍾 它已经下海了。\n🌙 {pick_text('mood')}",
+        if action in ("cast", "castnear", "castfar", "castblind"):
+            if await extras.get_only(db, uid) == "scoop":
+                await self._say(ev, respond, "你现在是「只捞不投」，先发 /都行 再投。", back=False)
+                return
+            space = "far" if action == "castfar" else "near"
+            got = await bottle.cast(db, uid, text, space=space,
+                                    blind=action == "castblind",
+                                    group_id=ev.group_openid or "")
+            tip = {"waiting": "远海，等下一场潮才漂出去。",
+                   "sealed": "封好了。"}.get(got.get("status", ""), "它已经下海了。")
+            await self._say(ev, respond, f"🍾 {tip}\n🌙 {pick_text('mood')}",
                             [[("🍾再投一句", "sea:input:cast", 1), ("🎣去捞瓶", "sea:pick", 1)]])
+        elif action == "relay":
+            bid = await bottle.current_pick(db, uid)
+            if not bid:
+                await self._say(ev, respond, "你手里没有捞到的瓶子，先 /捞瓶 吧。", back=False)
+                return
+            chain = await bottle.relay(db, uid, bid, text)
+            await self._say(ev, respond, f"🌀 你续上了第 {chain} 棒，瓶子继续漂。")
+        elif action == "cowrite":
+            n = await extras.cowrite_add(db, ev.group_openid or "c2c", uid, text)
+            if n == 0:
+                await self._say(ev, respond, "🤝 三个人凑成了一段，已经变成风声漂出去了。")
+            else:
+                await self._say(ev, respond, f"🤝 记下了，还差 {3 - n} 个人。")
+        elif action == "birthday":
+            if not re.fullmatch(r"\d{1,2}-\d{1,2}", text.strip()):
+                await self._say(ev, respond, "格式不对，再发一次（月-日，如 03-14）。", back=False)
+                await pending_in.set_pending(db, self._pending_key(ev), "birthday")
+                self._arm_pending()
+                return
+            month, day = (int(x) for x in text.strip().split("-"))
+            await db.execute("UPDATE account SET birthday=? WHERE uid=?",
+                             (f"{month:02d}-{day:02d}", uid))
+            await db.commit()
+            await self._say(ev, respond, "🎂 记下了。那天你回来，海会记得。")
         elif action == "reply":
             bid = await bottle.current_pick(db, uid)
             if not bid:
@@ -374,14 +443,17 @@ class Seaside:
                 await self._say(ev, respond, "把想说的话跟在 /投瓶 后面，比如：/投瓶 今晚的海很安静")
                 return
             db, uid = await self._me(ev)
-            await bottle.cast(db, uid, rest)
+            got = await bottle.cast(db, uid, rest, group_id=ev.group_openid or "")
             await self._say(ev, respond, f"🍾 它已经下海了。\n🌙 {pick_text('mood')}",
                             [[("🍾再投一句", "sea:input:cast", 1), ("🎣去捞瓶", "sea:pick", 1)]])
             return
 
         if cmd == "捞瓶":
             db, uid = await self._me(ev)
-            got = await bottle.pick(db, uid)
+            if await extras.get_only(db, uid) == "cast":
+                await self._say(ev, respond, "你现在是「只投不捞」，先发 /都行 再捞。", back=False)
+                return
+            got = await bottle.pick(db, uid, ev.group_openid or "")
             if not got:
                 await self._say(ev, respond, f"🎣 {pick_for('empty', ('海面','海里','捞','瓶'))}", back=False)
                 return
@@ -698,15 +770,231 @@ class Seaside:
             return
 
         if cmd == "海况":
+            lines = ["🌤 海况", BAR, engine.state_line()]
+            moon = engine.moon_phase(time.time())
+            if moon != "新月":
+                lines.append(f"🌙 月相 · {moon}")
+            if engine.is_deep_night(time.time()):
+                lines.append("🌫 现在是雾夜，捞到的话暂时没有来处。")
             if ev.kind == "group" and ev.group_openid:
                 db = await self.db()
                 n = await activity.today_count(db, ev.group_openid)
-                await self._say(
-                    ev, respond,
-                    f"🌤 海况 · 平静\n今天这个群里说出口的话：{n} 句。\n\n"
-                    f"🌙 {pick_text('mood')}")
+                lines.append(f"💬 今天这个群说出口的话：{n} 句")
+            lines += ["", f"🌙 {pick_text('mood')}"]
+            await self._say(ev, respond, "\n".join(lines), img="group")
+            return
+
+        # ---- v2：时空 / 仪式 / 共写 / 自我 ----
+        if cmd == "时空":
+            db, uid = await self._me(ev)
+            await self._say(ev, respond, *await self._panel_cat("time", db, uid, ev))
+            return
+        if cmd == "仪式":
+            db, uid = await self._me(ev)
+            await self._say(ev, respond, *await self._panel_cat("rite", db, uid, ev))
+            return
+        if cmd == "共写":
+            db, uid = await self._me(ev)
+            await self._say(ev, respond, *await self._panel_cat("co", db, uid, ev))
+            return
+        if cmd == "自我":
+            db, uid = await self._me(ev)
+            await self._say(ev, respond, *await self._panel_cat("self", db, uid, ev))
+            return
+
+        if cmd in ("近海", "远海", "盲盒"):
+            if not rest:
+                where = {"近海": "这个群", "远海": "所有群", "盲盒": "随机的海"}[cmd]
+                await self._say(ev, respond, f"🍾 想投去{where}的话，跟在 /{cmd} 后面发过来。",
+                                back=False)
+                return
+            db, uid = await self._me(ev)
+            if await extras.get_only(db, uid) == "scoop":
+                await self._say(ev, respond, "你现在是「只捞不投」，先发 /都行 再投。", back=False)
+                return
+            got = await bottle.cast(
+                db, uid, rest, space="far" if cmd == "远海" else "near",
+                blind=cmd == "盲盒", group_id=ev.group_openid or "")
+            when = ""
+            if got["space"] == "far":
+                when = "远海，等下一场潮才会漂出去。"
             else:
-                await self._say(ev, respond, f"🌤 海况 · 平静\n🌙 {pick_text('mood')}")
+                when = "已经在近海了。"
+            tail = "🌊 深海的一句，捞的人要主动潜下来。" if got["depth"] == "deep" else ""
+            await self._say(ev, respond,
+                            f"🍾 它下海了。{when}\n{tail}\n🌙 {pick_text('mood')}".replace("\n\n", "\n"),
+                            [[("🍾再投一句", "sea:input:cast", 1), ("🎣去捞瓶", "sea:pick", 1)]])
+            return
+
+        if cmd == "潜":
+            db, uid = await self._me(ev)
+            if await extras.get_only(db, uid) == "cast":
+                await self._say(ev, respond, "你现在是「只投不捞」，先发 /都行 再捞。", back=False)
+                return
+            got = await bottle.pick(db, uid, ev.group_openid or "", deep=True)
+            if not got:
+                await self._say(ev, respond, f"🌊 {pick_for('empty', ('深海', '捞', '瓶'))}",
+                                back=False)
+                return
+            kb = [[("✍回一句", "sea:input:reply", 1), ("🌀接力", "sea:input:relay", 1)],
+                  [("🌊放回", "sea:putback", 1)]]
+            await self._say(ev, respond,
+                            f"🌊 你潜下去了。\n\n📜 「{got['content']}」\n\n🌙 {pick_text('mood')}",
+                            kb, img="pick")
+            return
+
+        if cmd == "接力":
+            if not rest:
+                await self._say(ev, respond, "把想续上的那句跟在 /接力 后面。", back=False)
+                return
+            db, uid = await self._me(ev)
+            bid = await bottle.current_pick(db, uid)
+            if not bid:
+                await self._say(ev, respond, "你手里没有捞到的瓶子，先 /捞瓶 吧。", back=False)
+                return
+            chain = await bottle.relay(db, uid, bid, rest)
+            await self._say(ev, respond, f"🌀 你续上了第 {chain} 棒，瓶子继续漂。")
+            return
+
+        if cmd == "海葬":
+            db, uid = await self._me(ev)
+            rows = await bottle.my_tide(db, uid, 5)
+            if not rows:
+                await self._say(ev, respond, f"🌊 {pick_for('empty', ('海', '瓶'))}", back=False)
+                return
+            lines = ["⚰️ 海葬旧句", BAR, "选一句让它沉下去，之后谁也捞不到。", ""]
+            buttons = []
+            for bid, content, _ts, _st, _sp, _ch in rows:
+                lines.append(f"「{content[:16]}」")
+                buttons.append([(f"沉掉「{content[:6]}」", f"sea:bury:{bid[:12]}", 1)])
+            await self._say(ev, respond, "\n".join(lines), buttons[:4])
+            return
+
+        if cmd == "生日":
+            if not re.fullmatch(r"\d{1,2}-\d{1,2}", rest.strip()):
+                await self._say(ev, respond, "格式：/生日 03-14（月-日）。", back=False)
+                return
+            db, uid = await self._me(ev)
+            month, day = (int(x) for x in rest.split("-"))
+            if not (1 <= month <= 12 and 1 <= day <= 31):
+                await self._say(ev, respond, "这个日期不对，再发一次。", back=False)
+                return
+            await db.execute("UPDATE account SET birthday=? WHERE uid=?",
+                             (f"{month:02d}-{day:02d}", uid))
+            await db.commit()
+            await self._say(ev, respond, "🎂 记下了。那天你回来，海会记得。")
+            return
+
+        if cmd == "心情":
+            db, uid = await self._me(ev)
+            if not rest:
+                await self._say(ev, respond, "心情：/心情 晴 或 雾 或 雨。只影响今天的配图，不留档。")
+                return
+            try:
+                mood = await extras.set_mood(db, uid, rest.strip())
+            except SilentFail:
+                await self._say(ev, respond, "只有 晴 / 雾 / 雨 三种。", back=False)
+                return
+            await self._say(ev, respond, f"🌤 今天是「{mood}」的天。")
+            return
+
+        if cmd in ("只投", "只捞", "都行"):
+            db, uid = await self._me(ev)
+            mode = {"只投": "cast", "只捞": "scoop", "都行": ""}[cmd]
+            await extras.set_only(db, uid, mode)
+            tip = {"cast": "这段时间只投不捞，海面会很安静。",
+                   "scoop": "这段时间只捞不投，别人的话会来找你。",
+                   "": "都放开了，想投就投，想捞就捞。"}[mode]
+            await self._say(ev, respond, f"🌗 {tip}")
+            return
+
+        if cmd == "我的潮汐":
+            db, uid = await self._me(ev)
+            rows = await bottle.my_tide(db, uid, 8)
+            if not rows:
+                await self._say(ev, respond, f"🌊 {pick_for('empty', ('我', '潮汐'))}", back=False)
+                return
+            lines = ["🌊 我的潮汐", BAR]
+            for _bid, content, ts0, st, sp, ch in rows:
+                when = time.strftime("%m-%d %H:%M", time.localtime(ts0))
+                tag = {"waiting": "等潮", "floating": "在海里", "sealed": "封着",
+                       "buried": "已海葬"}.get(st, "在海里")
+                lines.append(f"{when} · {tag}「{content[:14]}」")
+            lines += ["", f"🌙 {pick_text('mood')}"]
+            await self._say(ev, respond, "\n".join(lines))
+            return
+
+        if cmd == "点灯":
+            db, uid = await self._me(ev)
+            if rest.strip():
+                target = rest.split()[0].upper()
+                if not target.startswith("#"):
+                    target = "#" + target
+                if not await find_account(db, target):
+                    await self._say(ev, respond, "海图上找不到这张名片。", back=False)
+                    return
+                try:
+                    await extras.give_lamp(db, ev.group_openid or "", uid, Uid(target))
+                except SilentFail:
+                    await self._say(ev, respond, "这盏灯点不了。", back=False)
+                    return
+                await self._say(ev, respond, "🏮 灯点上了。对方回来时只会知道「今晚有盏灯为你亮着」。")
+                return
+            people = await meet.recent(db, ev.group_openid or "c2c", uid, 4)
+            if not people:
+                await self._say(ev, respond, f"🏮 {pick_for('empty', ('人', '认识'))}", back=False)
+                return
+            rows = [[(f"🏮{pid[-4:]}", f"sea:lamp:{pid}", 1)] for pid in people]
+            await self._say(ev, respond,
+                            f"🏮 点一盏灯\n{BAR}\n只告诉对方「今晚有盏灯为你亮着」，不说是谁。",
+                            rows)
+            return
+
+        if cmd == "看灯":
+            db, _uid = await self._me(ev)
+            n = await extras.lamp_count(db, ev.group_openid or "")
+            await self._say(ev, respond,
+                            f"🏮 灯塔\n{BAR}\n今天这片海有人点了 {n} 盏灯。\n\n🌙 {pick_text('mood')}")
+            return
+
+        if cmd == "合写":
+            if not rest:
+                await self._say(ev, respond, "把你想添的那句跟在 /合写 后面。", back=False)
+                return
+            db, uid = await self._me(ev)
+            n = await extras.cowrite_add(db, ev.group_openid or "c2c", uid, rest)
+            if n == 0:
+                await self._say(ev, respond, "🤝 三个人凑成了一段，已经变成风声漂出去了。")
+            else:
+                await self._say(ev, respond, f"🤝 记下了，还差 {3 - n} 个人。")
+            return
+
+        if cmd == "提议":
+            if not rest:
+                await self._say(ev, respond, "把想立的一条规矩跟在 /提议 后面（4~50 字）。", back=False)
+                return
+            db, uid = await self._me(ev)
+            try:
+                rid = await extras.propose_rule(db, uid, rest)
+            except SilentFail:
+                await self._say(ev, respond, "字数不合适（4~50 字）。", back=False)
+                return
+            await self._say(ev, respond, f"📜 提议已收下（编号 {rid}）。有 3 个人发 /我守 {rid} 就生效。")
+            return
+
+        if cmd == "我守":
+            db, uid = await self._me(ev)
+            if not rest.strip().isdigit():
+                rules = await extras.rules(db)
+                lines = ["📜 海规共创", BAR]
+                lines += [f"[{rid}] {content}（{kept} 人守{'，已生效' if active else ''}）"
+                          for rid, content, kept, active in rules] or ["还没有人提议。"]
+                lines += ["", "发 /我守 编号 表示你守这条。", f"🌙 {pick_text('mood')}"]
+                await self._say(ev, respond, "\n".join(lines))
+                return
+            n = await extras.keep_rule(db, uid, int(rest.strip()))
+            await self._say(ev, respond, f"📜 记下了，已有 {n} 人守。"
+                            + ("这条规矩生效了。" if n >= 3 else ""))
             return
 
         # ---- 身份设置 ----
@@ -797,12 +1085,16 @@ class Seaside:
         if images.enabled():
             text = (f"🌊 海边 · 菜单\n" + images.banner("menu")
                     + f"\n🌙 {pick_text('mood')}")
+            if random.random() < 0.1:              # 海的低语：偶尔多一句
+                text += f"\n🌊 {random.choice(CFG.WHISPERS)}"
         else:
             text = await render_menu()
         return text, [
             [("🍾漂流瓶", "sea:nav:bottle", 1), ("🪢关系", "sea:nav:rel", 1)],
             [("🎐记忆", "sea:nav:memory", 1), ("🌊群体", "sea:nav:group", 1)],
             [("🪪我", "sea:nav:me", 1), ("⚙设置", "sea:nav:set", 1)],
+            [("🕰时空", "sea:nav:time", 1), ("✨仪式", "sea:nav:rite", 1),
+             ("🤝共写", "sea:nav:co", 1), ("🪞自我", "sea:nav:self", 1)],
             [("🪪 我的名片", "sea:me", 1)],
         ]
 
@@ -838,10 +1130,11 @@ class Seaside:
 
     async def _panel_cat_body(self, key: str, db, uid, ev) -> tuple:
         if key == "bottle":
-            return (f"🍾 漂流瓶\n{BAR}\n投一句话下海，或捞一个回来看看。\n\n🌙 {pick_text('mood')}", [
-                [("🍾投瓶", "sea:input:cast"), ("🎣捞瓶", "sea:pick", 1)],
-                [("📮看回音", "sea:echo", 1), ("🍾瓶迹", "sea:mybottle", 1)],
-                [("⏳时间胶囊", "sea:capsule", 1)],
+            return (f"🍾 漂流瓶\n{BAR}\n近海是本群，远海是全部人；深海要主动潜。\n\n🌙 {pick_text('mood')}", [
+                [("🍾近海", "sea:input:castnear"), ("🌊远海", "sea:input:castfar", 1)],
+                [("🎁盲盒", "sea:input:castblind", 1), ("🎣捞瓶", "sea:pick", 1)],
+                [("🌊潜深海", "sea:pickdeep", 1), ("📮看回音", "sea:echo", 1)],
+                [("🍾瓶迹", "sea:mybottle", 1), ("⏳胶囊", "sea:capsule", 1)],
             ])
         if key == "rel":
             return (f"🪢 关系\n{BAR}\n心意、往来、牵绊，都收在这里。\n\n🌙 {pick_text('mood')}", [
@@ -864,6 +1157,32 @@ class Seaside:
             return (f"🪪 我\n{BAR}\n你在这片海里的样子。\n\n🌙 {pick_text('mood')}", [
                 [("🪪名片", "sea:me", 1), ("✏改名", "sea:input:rename")],
                 [("📝简介", "sea:input:bio"), ("📦我的海", "sea:mysea", 1)],
+            ])
+        if key == "time":
+            return (f"🕰 时空\n{BAR}\n同一片海，不同时间有不同的样子。\n\n"
+                    f"🌤 {engine.state_line()}\n🌙 {pick_text('mood')}", [
+                [("🌤海况", "sea:tide", 1), ("🌊潜深海", "sea:pickdeep", 1)],
+                [("🍾投远海", "sea:input:castfar", 1), ("📈我的潮汐", "sea:mytide", 1)],
+                [("🏮看灯", "sea:lampcount", 1)],
+            ])
+        if key == "rite":
+            return (f"✨ 仪式\n{BAR}\n有些话要有个开始或结束的样子。\n\n🌙 {pick_text('mood')}", [
+                [("⏳时间胶囊", "sea:capsule", 1), ("⚰️海葬旧句", "sea:burylist", 1)],
+                [("🎂生日", "sea:input:birthday"), ("✍告别语", "sea:howfarewell", 1)],
+            ])
+        if key == "co":
+            return (f"🤝 共写\n{BAR}\n一个人的话是瓶，几个人的话是海。\n\n🌙 {pick_text('mood')}", [
+                [("🏮点灯", "sea:lamp", 1), ("🏮看灯", "sea:lampcount", 1)],
+                [("✍合写一句", "sea:input:cowrite"), ("🌀接力瓶", "sea:howrelay", 1)],
+                [("📜海规共创", "sea:rules2", 1)],
+            ])
+        if key == "self":
+            return (f"🪞 自我\n{BAR}\n只给你自己看的那一部分。\n\n🌙 {pick_text('mood')}", [
+                [("🌤心情", "sea:mood:晴", 1), ("🌫心情雾", "sea:mood:雾", 1),
+                 ("🌧心情雨", "sea:mood:雨", 1)],
+                [("🍾只投", "sea:only:cast", 1), ("🌊只捞", "sea:only:scoop", 1),
+                 ("✳都行", "sea:only:", 1)],
+                [("📈我的潮汐", "sea:mytide", 1), ("🎐回响", "/回响", 2)],
             ])
         if key == "set":
             acc = await find_account(db, uid)
@@ -1024,7 +1343,7 @@ class Seaside:
 
         if act == "pick":
             db, uid = await self._me(ev)
-            got = await bottle.pick(db, uid)
+            got = await bottle.pick(db, uid, ev.group_openid or "")
             if not got:
                 await self._say(ev, respond, "海里现在很安静。")
                 return
@@ -1056,6 +1375,12 @@ class Seaside:
                 "thanks": "🙏 想感谢谁？50 字以内。",
                 "lost": "🧦 丢了或捡到了什么？50 字以内。",
                 "bind": "✉ 输入对方的名片号，比如 #A8F3K。",
+                "castnear": "🍾 想投去近海的话，50 字以内。",
+                "castfar": "🌊 想投去远海的话，50 字以内（等下一场潮才漂出去）。",
+                "castblind": "🎁 盲盒瓶：写下这句话，去哪片海由海决定。",
+                "relay": "🌀 想给这个瓶续上哪一句？50 字以内。",
+                "birthday": "🎂 生日月-日，比如 03-14。",
+                "cowrite": "✍ 想给这片海添哪一句？50 字以内。",
             }
             if what not in prompts:
                 raise SilentFail()
@@ -1063,6 +1388,66 @@ class Seaside:
             await pending_in.set_pending(db, self._pending_key(ev), what, extra)
             self._arm_pending()
             await self._say(ev, respond, prompts[what], back=False)
+            return
+
+        if act in ("pickdeep", "mytide", "lampcount", "burylist", "rules2"):
+            cmd = {"pickdeep": "潜", "mytide": "我的潮汐", "lampcount": "看灯",
+                   "burylist": "海葬", "rules2": "我守"}[act]
+            await self._on_command(ev, cmd, "", respond)
+            return
+
+        if act in ("howfarewell", "howrelay"):
+            tip = ("✍ 告别语：解除牵绊时可以直接接着发一句，会放进对方的口袋。"
+                   if act == "howfarewell" else
+                   "🌀 接力瓶：捞到一瓶后点「接力」，续上一句，瓶子会继续漂。")
+            await self._say(ev, respond, tip, back=False)
+            return
+
+        if act == "mood":
+            mood = parts[2] if len(parts) > 2 else "晴"
+            db, uid = await self._me(ev)
+            try:
+                await extras.set_mood(db, uid, mood)
+            except SilentFail:
+                raise SilentFail()
+            await self._say(ev, respond, f"🌤 今天是「{mood}」的天，只影响配图，不留档。")
+            return
+
+        if act == "only":
+            mode = parts[2] if len(parts) > 2 else ""
+            db, uid = await self._me(ev)
+            try:
+                await extras.set_only(db, uid, mode)
+            except SilentFail:
+                raise SilentFail()
+            tip = {"cast": "只投不捞。", "scoop": "只捞不投。", "": "都放开了。"}[mode]
+            await self._say(ev, respond, f"🌗 好，{tip}")
+            return
+
+        if act == "lamp":
+            target = parts[2] if len(parts) > 2 else ""
+            if not target:
+                await self._on_command(ev, "点灯", "", respond)
+                return
+            db, uid = await self._me(ev)
+            try:
+                await extras.give_lamp(db, ev.group_openid or "", uid, Uid(target))
+            except SilentFail:
+                await self._say(ev, respond, "这盏灯点不了。", back=False)
+                return
+            await self._say(ev, respond, "🏮 灯点上了。对方只会在回来时知道「今晚有盏灯为你亮着」。")
+            return
+
+        if act == "bury":
+            prefix = parts[2] if len(parts) > 2 else ""
+            db, uid = await self._me(ev)
+            cur = await db.execute(
+                "SELECT id FROM bottle WHERE author=? AND id LIKE ?", (uid, prefix + "%"))
+            row = await cur.fetchone()
+            if not row:
+                raise SilentFail()
+            await bottle.bury(db, uid, row[0])
+            await self._say(ev, respond, "⚰️ 沉下去了。那句话之后谁也捞不到。")
             return
 
         if act == "xinyi":
@@ -1271,6 +1656,12 @@ class Seaside:
                 item[1] == self.BACK[1] for row in rows for item in row):
             rows.append([self.BACK])
         kb = keyboard(rows) if rows else None
+
+        # 待领事件（胶囊/灯/生日…）并进本次回复，一次最多 2 条
+        inbox = _INBOX.get()
+        if inbox:
+            text = text + "\n\n" + "\n\n".join(inbox)
+            _INBOX.set([])
 
         # 群里回复时先 @ 触发的人（平台要求：@ 标签必须写在 markdown 内容里）
         # 注意：群里的按钮互动事件 kind 是 interaction，只能按 group_openid 判断，

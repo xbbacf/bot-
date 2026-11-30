@@ -305,8 +305,10 @@ class SeasideTest(unittest.IsolatedAsyncioTestCase):
         kb = rec.calls[0]["keyboard"]
         flat = [b for row in kb["content"]["rows"] for b in row["buttons"]]
         labels = "".join(b["render_data"]["label"] for b in flat)
-        self.assertIn("投瓶", labels)
-        self.assertIn("捞瓶", labels)
+        self.assertIn("近海", labels)
+        self.assertIn("远海", labels)
+        self.assertIn("盲盒", labels)
+        self.assertIn("潜深海", labels)
         self.assertIn("返回", labels)
 
     async def test_social_panel_lists_people(self) -> None:
@@ -778,6 +780,72 @@ class SeasideTest(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(len(list((root / "gen").glob("card-*.jpg"))), 1)
             finally:
                 img.STATIC_URL, img.STATIC_DIR = old_url, old_dir
+
+    async def test_space_dimension_and_only_mode(self) -> None:
+        """远海要等潮；潜深海只捞深海的；只投/只捞会互相拦住。"""
+        await self.say(msg("/投瓶 今晚的海很安静", openid="u-A"))
+        rec = await self.say(msg("/远海 这句话投去远海", openid="u-A"))
+        self.assertIn("远海", rec.texts[0])
+
+        db = await self.sea.db()
+        cur = await db.execute("SELECT space,status FROM bottle WHERE content LIKE '%远海%'")
+        space, status = await cur.fetchone()
+        self.assertEqual(space, "far")
+        self.assertEqual(status, "waiting", "远海要等下一场潮")
+
+        rec = await self.say(msg("/只投", openid="u-A"))
+        self.assertIn("只投", rec.texts[0])
+        rec = await self.say(msg("/捞瓶", openid="u-A"))
+        self.assertNotIn("捞到", rec.texts[0])
+        await self.say(msg("/都行", openid="u-A"))
+
+        # 深海：字写满或带情绪词
+        rec = await self.say(msg("/投瓶 今天一个人走了很久，有点累，想找个人说说话看", openid="u-B"))
+        cur = await db.execute("SELECT depth FROM bottle WHERE author=(SELECT uid FROM identity WHERE openid='u-B' LIMIT 1)")
+        self.assertEqual((await cur.fetchone())[0], "deep")
+
+    async def test_easter_egg(self) -> None:
+        rec = await self.say(msg("晚安"))
+        self.assertIn("晚安", rec.texts[0])
+
+    async def test_capsule_arrives_in_inbox(self) -> None:
+        """胶囊到期不推送，下次触发时随回复带出来。"""
+        db = await self.sea.db()
+        await self.ensure(msg("/我的"))
+        from seaside.models import Uid as U
+        uid = await self._uid(db, "u-A")
+        await db.execute("INSERT INTO capsule(id,uid,content,due_at,delivered) "
+                         "VALUES('cap1',?,'未来的话',0,0)", (uid,))
+        await db.commit()
+        rec = await self.say(msg("/我的"))
+        self.assertIn("未来的话", rec.texts[0])
+
+    async def test_lamp_and_cowrite_and_rules(self) -> None:
+        """点灯进对方待领；三人合写变风声；三人守则生效。"""
+        await self.say(msg("/我的", openid="u-A"))
+        await self.say(msg("/我的", openid="u-B"))
+        db = await self.sea.db()
+        uid_b = await self._uid(db, "u-B")
+
+        rec = await self.say(msg("/点灯 " + uid_b, openid="u-A"))
+        self.assertIn("灯", rec.texts[0])
+        rec = await self.say(msg("/我的", openid="u-B"))
+        self.assertIn("有盏灯", rec.texts[0])
+
+        await self.say(msg("/合写 第一句", openid="u-A"))
+        await self.say(msg("/合写 第二句", openid="u-B"))
+        rec = await self.say(msg("/合写 第三句", openid="u-C"))
+        self.assertIn("风声", rec.texts[0])
+
+        rec = await self.say(msg("/提议 不在深夜催人回话", openid="u-A"))
+        self.assertIn("提议", rec.texts[0])
+        cur = await db.execute("SELECT id FROM sea_rule ORDER BY id DESC LIMIT 1")
+        rid = (await cur.fetchone())[0]
+        for who in ("u-A", "u-B", "u-C"):
+            rec = await self.say(msg(f"/我守 {rid}", openid=who))
+        self.assertIn("生效", rec.texts[0])
+        cur = await db.execute("SELECT active FROM sea_rule WHERE id=?", (rid,))
+        self.assertEqual((await cur.fetchone())[0], 1)
 
     @staticmethod
     async def _uid(db, openid: str, source: str | None = None) -> str:

@@ -81,7 +81,67 @@ CREATE TABLE IF NOT EXISTS group_activity (
   group_id TEXT NOT NULL, day TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (group_id, day)
 );
+CREATE TABLE IF NOT EXISTS inbox (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, uid TEXT NOT NULL, kind TEXT NOT NULL,
+  payload TEXT NOT NULL, created_at REAL NOT NULL, delivered INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_inbox_uid ON inbox(uid, delivered);
+CREATE TABLE IF NOT EXISTS meta (
+  k TEXT PRIMARY KEY, v TEXT NOT NULL, at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS lamp (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, gid TEXT NOT NULL DEFAULT '',
+  to_uid TEXT NOT NULL, from_uid TEXT NOT NULL, at REAL NOT NULL,
+  seen INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_lamp_to ON lamp(to_uid, seen);
+CREATE TABLE IF NOT EXISTS cowrite (
+  gid TEXT NOT NULL, uid TEXT NOT NULL, text TEXT NOT NULL, at REAL NOT NULL,
+  used INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (gid, uid, at)
+);
+CREATE TABLE IF NOT EXISTS sea_rule (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, content TEXT NOT NULL,
+  by_uid TEXT NOT NULL, kept INTEGER NOT NULL DEFAULT 0, active INTEGER NOT NULL DEFAULT 0,
+  at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS rule_keep (
+  rule_id INTEGER NOT NULL, uid TEXT NOT NULL, at REAL NOT NULL, PRIMARY KEY (rule_id, uid)
+);
 """
+
+
+
+# 老库升级：新玩法用到的列，缺什么补什么（SQLite 没有 ADD COLUMN IF NOT EXISTS）
+_EXTRA_COLUMNS = {
+    "bottle": {
+        "space": "TEXT NOT NULL DEFAULT 'near'",     # near 近海 / far 远海
+        "depth": "TEXT NOT NULL DEFAULT 'shallow'",  # shallow 浅滩 / deep 深海
+        "blind": "INTEGER NOT NULL DEFAULT 0",       # 盲盒瓶
+        "status": "TEXT NOT NULL DEFAULT 'floating'",  # waiting 等潮 / floating 在海里
+        "released_at": "REAL NOT NULL DEFAULT 0",
+        "sealed_until": "REAL NOT NULL DEFAULT 0",   # 封瓶：到点才开
+        "sealed_to": "TEXT NOT NULL DEFAULT ''",     # 指定给谁（或 'self' / 'future'）
+        "reef_to": "TEXT NOT NULL DEFAULT ''",       # 暗礁：定向搁浅给谁
+        "chain": "INTEGER NOT NULL DEFAULT 0",       # 接力了几棒
+        "group_id": "TEXT NOT NULL DEFAULT ''",      # 近海是哪个群
+        "walled_at": "REAL NOT NULL DEFAULT 0",
+    },
+    "account": {
+        "birthday": "TEXT NOT NULL DEFAULT ''",      # MM-DD
+        "only": "TEXT NOT NULL DEFAULT ''",          # cast 只投 / scoop 只捞
+        "mood": "TEXT NOT NULL DEFAULT ''",          # 心情印记，只影响配图
+    },
+}
+
+
+async def ensure_columns(db: aiosqlite.Connection) -> None:
+    for table, cols in _EXTRA_COLUMNS.items():
+        cur = await db.execute(f"PRAGMA table_info({table})")
+        have = {row[1] for row in await cur.fetchall()}
+        for name, ddl in cols.items():
+            if name not in have:
+                await db.execute(f"ALTER TABLE {table} ADD COLUMN {name} {ddl}")
+    await db.commit()
 
 
 async def open_db(path: str | Path) -> aiosqlite.Connection:
@@ -96,4 +156,5 @@ async def open_db(path: str | Path) -> aiosqlite.Connection:
     await db.execute("PRAGMA foreign_keys=ON")
     await db.executescript(DDL)
     await db.commit()
+    await ensure_columns(db)
     return db
