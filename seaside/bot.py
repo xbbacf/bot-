@@ -17,7 +17,9 @@ from .db import open_db
 from .errors import SilentFail
 from .identity import find_account, find_uid, register as register_account, resolve
 from .models import OpenId, Uid
-from .panel import BAR, render_bond_line, render_main, render_menu
+from . import cards, images
+from .panel import (BAR, account_snapshot, render_bond_line, render_main,
+                    render_main_compact, render_menu)
 from .services import (activity, bond, bottle, capsule, echo_, meet, pending as pending_in,
                        relation, resonance, rumor, stats, wall, warmth)
 from .texts import pick as pick_text, pick_for
@@ -25,6 +27,12 @@ from .texts import pick as pick_text, pick_for
 log = logging.getLogger("seaside")
 
 _MENTION = re.compile(r"<@!?[^>]+>")
+# 名片卡是 PIL 画的，字体没有 emoji 字形，叠上去会变成方块，先去掉
+_EMOJI = re.compile("[\U0001F000-\U0001FAFF\u2600-\u27BF\u2B00-\u2BFF\uFE0F\u200d]")
+
+
+def _strip_emoji(text: str) -> str:
+    return _EMOJI.sub("", text).strip()
 
 COMMANDS = {
     "我的", "海边", "菜单", "帮助",
@@ -379,7 +387,8 @@ class Seaside:
                 return
             head = "🎐 旧句重逢，你捞回了自己很久以前写的：" if got.get("reunion") else "🎣 你捞到一句话："
             kb = None if got.get("reunion") else [[("✍回一句", "sea:input:reply", 1), ("🌊放回", "sea:putback", 1)]]
-            await self._say(ev, respond, f"{head}\n\n📜 「{got['content']}」\n\n🌙 {pick_text('mood')}", kb)
+            await self._say(ev, respond, f"{head}\n\n📜 「{got['content']}」\n\n🌙 {pick_text('mood')}",
+                            kb, img="pick")
             return
 
         if cmd in ("回", "回一句"):
@@ -417,7 +426,7 @@ class Seaside:
                 lines.append(f"「{content}」")
                 buttons.append([("相识", f"sea:know:{eid[:8]}")])
             await echo_.mark_read(db, [r[0] for r in rows])
-            await self._say(ev, respond, "\n".join(lines), buttons)
+            await self._say(ev, respond, "\n".join(lines), buttons, img="echo")
             return
 
         # ---- 关系 ----
@@ -438,7 +447,7 @@ class Seaside:
                     buttons.append([("解除", f"sea:bdis:{bid}")])
                 elif row[4] == "dissolving":
                     buttons.append([("撤销解除", f"sea:bundo:{bid}")])
-            await self._say(ev, respond, "\n".join(lines), buttons[:4])
+            await self._say(ev, respond, "\n".join(lines), buttons[:4], img="bond")
             return
 
         if cmd == "发起绑定":
@@ -593,7 +602,7 @@ class Seaside:
                 f"🗺 海图\n🪪 岛上的名片 · {m['people']} 张\n🍾 海里的瓶 · {m['bottles']} 个\n"
                 f"🪢 牵绊 · {m['bonds']} 段\n📮 回音 · {m['echoes']} 封\n"
                 f"🧱 墙上的话 · {m['wall']} 条\n💬 今天说出口 · {m['today_messages']} 句\n\n"
-                f"🌙 {pick_text('mood')}")
+                f"🌙 {pick_text('mood')}", img="map")
             return
 
         if cmd == "榜单":
@@ -612,7 +621,7 @@ class Seaside:
             if not bonds and not reps:
                 lines.append("榜上还没有人。")
             lines += ["", f"🌙 {pick_text('mood')}"]
-            await self._say(ev, respond, "\n".join(lines))
+            await self._say(ev, respond, "\n".join(lines), img="group")
             return
 
         if cmd == "海规":
@@ -762,7 +771,20 @@ class Seaside:
             return
 
     async def _panel_main(self, db, uid, ev) -> tuple:
-        text = await render_main(db, uid)
+        snap = await account_snapshot(db, uid)
+        head = ""
+        if snap:
+            card = await asyncio.to_thread(cards.markdown, {
+                "name": snap["name"], "uid": snap["uid"],
+                "bio": snap["bio"] or "还没有留下话",
+                "rep": snap["rep"], "bond": snap["nbond"], "warm": snap["nwarm"],
+                "res": snap["nres"], "status": snap["status_tip"],
+                "mood": _strip_emoji(snap["mood"]),
+            })
+            if card:
+                head = card
+        text = await (render_main_compact(db, uid) if head else render_main(db, uid))
+        text = head + text
         n = await meet.same_time_count(db, ev.group_openid or "c2c")
         if ev.kind == "group" and n >= 3:
             text += f"\n\n🎐 同频 · 今天有 {n} 个人在同一段时间里出现。"
@@ -771,7 +793,7 @@ class Seaside:
         ]
 
     async def _panel_menu(self, db, uid) -> tuple:
-        return await render_menu(), [
+        return images.banner("menu", 900, 225) + await render_menu(), [
             [("🍾漂流瓶", "sea:nav:bottle", 1), ("🪢关系", "sea:nav:rel", 1)],
             [("🎐记忆", "sea:nav:memory", 1), ("🌊群体", "sea:nav:group", 1)],
             [("🪪我", "sea:nav:me", 1), ("⚙设置", "sea:nav:set", 1)],
@@ -788,6 +810,7 @@ class Seaside:
 
     def _register_panel(self) -> tuple:
         return (
+            images.banner("register") +
             "🌊 欢迎来到海边\n"
             f"{BAR}\n"
             "这里只认名片，不认 QQ 号。\n"
@@ -802,7 +825,12 @@ class Seaside:
         return db, await find_uid(db, OpenId(ev.user_openid or ""), self._source(ev))
 
     async def _panel_cat(self, key: str, db, uid, ev) -> tuple:
-        """二级菜单：一级分类下的具体功能，不挤在一屏。"""
+        """二级菜单：一级分类下的具体功能，顶图按分类换。"""
+        text, rows = await self._panel_cat_body(key, db, uid, ev)
+        head = images.banner(key)
+        return (head + text if head and text else text), rows
+
+    async def _panel_cat_body(self, key: str, db, uid, ev) -> tuple:
         if key == "bottle":
             return (f"🍾 漂流瓶\n{BAR}\n投一句话下海，或捞一个回来看看。\n\n🌙 {pick_text('mood')}", [
                 [("🍾投瓶", "sea:input:cast"), ("🎣捞瓶", "sea:pick", 1)],
@@ -843,8 +871,9 @@ class Seaside:
 
     async def _panel_warmth(self, db, uid) -> tuple:
         rows = await warmth.list_warmth(db, uid)
+        head = images.banner("warmth")
         if not rows:
-            return f"🔥 {pick_for('empty', ('余温', '旧事'))}", None
+            return head + f"🔥 {pick_for('empty', ('余温', '旧事'))}", None
         lines = ["🔥 余温", BAR]
         buttons: list[list[tuple]] = []
         for detail, _at in rows:
@@ -854,7 +883,7 @@ class Seaside:
                 other = "#" + m.group(1)
                 buttons.append([(f"🔥重燃 {other[-4:]}", f"sea:rewarm:{other}", 1)])
         lines += ["", f"🌙 {pick_text('mood')}"]
-        return "\n".join(lines), buttons
+        return head + "\n".join(lines), buttons
 
     async def _panel_bind(self, db, uid, ev) -> tuple:
         people = await meet.recent(db, ev.group_openid or "c2c", uid, 4)
@@ -869,7 +898,7 @@ class Seaside:
                 ("宿敌", f"sea:bindto:宿敌:{pid}", 1),
                 ("引路人", f"sea:bindto:引路人:{pid}", 1),
             ])
-        return (f"✉️ 发起绑定\n选择一个人和一种关系。\n{BAR}\n"
+        return (images.banner("bond") + f"✉️ 发起绑定\n选择一个人和一种关系。\n{BAR}\n"
                 f"对方同意后才会成立。\n\n🌙 {pick_text('mood')}", rows)
 
     async def _panel_bottle_trace(self, db, uid) -> tuple:
@@ -894,11 +923,11 @@ class Seaside:
                 ("邀约", f"sea:act:邀约:{pid}", 1),
                 ("致意", f"sea:act:致意:{pid}", 1),
             ])
-        return (f"🤝 往来\n和谁，送什么？\n{BAR}\n每人对同一人每天 3 次，被拒绝不掉任何东西。\n\n🌙 {pick_text('mood')}", rows)
+        return (images.banner("rel") + f"🤝 往来\n和谁，送什么？\n{BAR}\n每人对同一人每天 3 次，被拒绝不掉任何东西。\n\n🌙 {pick_text('mood')}", rows)
 
     async def _panel_capsule(self, db, uid) -> tuple:
         n = await capsule.waiting(db, uid)
-        return (f"⏳ 时间胶囊\n没到期的 {n} 个。\n{BAR}\n"
+        return (images.banner("capsule") + f"⏳ 时间胶囊\n没到期的 {n} 个。\n{BAR}\n"
                 f"选天数，再把想说的话跟在指令后面。\n\n🌙 {pick_text('mood')}", [
             [("⏳3天", "sea:input:capsule:3", 1), ("⏳7天", "sea:input:capsule:7", 1),
              ("⏳30天", "sea:input:capsule:30", 1)],
@@ -906,7 +935,7 @@ class Seaside:
         ])
 
     async def _panel_wall(self, db) -> tuple:
-        return (f"🧱 墙\n说一句留在这里的话，不留署名。\n{BAR}\n"
+        return (images.banner("wall") + f"🧱 墙\n说一句留在这里的话，不留署名。\n{BAR}\n"
                 f"悄悄话、祝愿、失物，都贴在这里。\n\n🌙 {pick_text('mood')}", [
             [("🧱上墙", "sea:input:wall", 1), ("✨祝愿", "sea:input:wish", 1),
              ("🙏感谢", "sea:input:thanks", 1)],
@@ -918,7 +947,7 @@ class Seaside:
         status = acc.status if acc else "active"
         name = acc.name if acc else "?"
         bio = acc.bio or "（还没有简介）"
-        return (f"⚙ 设置\n{name}\n「{bio}」\n当前状态：{status}\n\n🎐 {pick_text('state')}", [
+        return (images.banner("set") + f"⚙ 设置\n{name}\n「{bio}」\n当前状态：{status}\n\n🎐 {pick_text('state')}", [
             [("✏改名", "/改名 ", 2), ("📝简介", "/简介 ", 2)],
             [("🌗匿名", "sea:toggle:anonymous", 1), ("🌑低潮", "sea:toggle:lowtide", 1)],
             [("📦数据", "sea:data", 1), ("🗑注销", "sea:wipe", 1)],
@@ -994,7 +1023,8 @@ class Seaside:
                 await self._say(ev, respond, "海里现在很安静。")
                 return
             await self._say(ev, respond, f"你捞到一句话：\n\n「{got['content']}」",
-                            [[("回一句", "/回 ", 2), ("放回海里", "sea:putback")]])
+                            [[("回一句", "/回 ", 2), ("放回海里", "sea:putback")]],
+                            img="pick")
             return
 
         if act == "putback":
@@ -1091,6 +1121,7 @@ class Seaside:
                 return
             await self._say(
                 ev, respond,
+                images.banner("farewell") +
                 "🗑 注销会清空名片、瓶子、回音、牵绊、余温和墙上的话，且不可恢复。",
                 [[("🗑 确认注销", "sea:wipe:yes", 1), ("⬅ 我再想想", "sea:me", 1)]],
                 back=False)
@@ -1220,12 +1251,15 @@ class Seaside:
     BACK = ("⬅ 返回", "sea:me")
 
     async def _say(
-        self, ev, respond, text: str, rows: list[list[tuple]] | None = None, *, back: bool = True
+        self, ev, respond, text: str, rows: list[list[tuple]] | None = None, *,
+        back: bool = True, img: str = "", img_size: tuple[int, int] = (900, 453),
     ) -> None:
         """先走 Markdown + 按钮；失败降级纯文本，保证一条消息发完。
 
         back=True 时自动在最后补一行「返回主菜单」，二级页和结果消息都有回头路。
         """
+        if img:
+            text = images.banner(img, *img_size) + text
         rows = [list(r) for r in (rows or [])]
         if back and len(rows) < 5 and not any(
                 item[1] == self.BACK[1] for row in rows for item in row):

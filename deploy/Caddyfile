@@ -3,6 +3,7 @@
 {$BOT_DOMAIN:bot.example.com} {
 	@qqbot path /qqbot/callback
 	@admin path /admin /admin/*
+	# 海边配图：只读静态目录，QQ 平台自己去下载转存
 
 	handle @qqbot {
 		# body 原样转发（Ed25519 验签依赖原始字节），X-Signature-* 头默认透传
@@ -18,6 +19,12 @@
 		# basic_auth {
 		#     admin $2a$14$替换成hash
 		# }
+	}
+
+	# 海边配图：只读静态目录（handle_path 会去掉 /static 前缀），QQ 平台自己下载转存
+	handle_path /static/* {
+		root * {$SEASIDE_STATIC_DIR:/opt/qqbot-core/static}
+		file_server
 	}
 
 	handle {

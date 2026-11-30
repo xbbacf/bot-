@@ -249,6 +249,66 @@ curl -s http://127.0.0.1:8080/healthz     # {"ok":true,"redis":true}
 
 ---
 
+## 配图
+
+面板顶图、名片卡都接了；图片走平台 markdown 语法 —— 尺寸写在 alt 里：
+`![海边 #900px #453px](https://你的域名/static/seaside/main.jpg)`。
+
+三个前提，缺一个就自动降级成纯文字（不会报错，也不会少功能）：
+
+1. **公网可访问的 URL**：平台收到消息后自己去下载转存，所以服务器要能对外提供静态文件。
+   仓库里的 `deploy/Caddyfile` 已经加了只读路由：
+   ```
+   handle_path /static/* {
+       root * {$SEASIDE_STATIC_DIR:/opt/qqbot-core/static}
+       file_server
+   }
+   ```
+   `handle_path` 会去掉 `/static` 前缀，所以 `https://域名/static/seaside/main.jpg`
+   对应磁盘上的 `<静态目录>/seaside/main.jpg`。用 `handle` + `root` 会多拼一层 `/static`，404。
+2. **Caddy 进程能读到**：静态目录要 `755`，文件 `644`。不要把整个项目目录开权限，
+   放到独立的 `/srv/qqbot-static`，应用目录继续 `700`。
+3. **中文字体**（只有名片卡需要）：`dnf install -y google-noto-sans-cjk-ttc-fonts`，
+   默认找 `/usr/share/fonts/google-noto-cjk/NotoSansCJK-Regular.ttc`（ttc 索引 2 = 简体字形）。
+
+开关：
+
+```
+SEASIDE_STATIC_URL=https://你的域名/static   # 留空 = 完全不发图
+SEASIDE_STATIC_DIR=/srv/qqbot-static          # 静态目录，也是名片卡的输出目录
+SEASIDE_CARD_FONT=...                         # 可选，指定中文字体文件
+```
+
+图从哪来：`static/seaside/*.jpg` 是把原图压小后的产物（横版 1200×604、方形 480×480，
+合计约 1 MB），原图 zip 不入库。要重新生成：
+
+```
+python3 tools/build_images.py <原图目录> static/seaside
+```
+
+映射（面板 → 图）：
+
+| 面板 | 图 | 面板 | 图 |
+|---|---|---|---|
+| 菜单 | menu_strip（四张方形封面拼成一条） | 捞瓶结果 | bottle_result |
+| 名片 | card_base（PIL 叠字，动态生成） | 看回音 | echo |
+| 漂流瓶 | bottle | 时间胶囊 | capsule |
+| 关系 | rel | 余温 | warmth |
+| 记忆 | memory | 海图 | map |
+| 群体 | stars | 牵绊 | bond_card |
+| 设置 | night | 墙 | beacon |
+| 注册欢迎 | dawn | 注销确认 | farewell |
+
+**为什么只有名片是动态图**：聊天里的文字本身就是矢量渲染，能选中能复制；
+把文字烤进 JPEG 只会更糊，还要为每条消息生成一张图。所以只有「它就是一张卡」的名片
+用 PIL 叠字（`seaside/cards.py`），其他面板都是干净顶图 + 文字，换文案不用改图。
+名片卡按内容哈希缓存，同一份数据复用同一张图；渲染失败自动退回纯文字。
+
+**按钮封面用不了**：QQ 的键盘按钮只认纯文字 label，不支持图片。所以四张方形封面被拼成
+菜单顶部的一条封面带（`menu_strip`），分类入口仍然是文字按钮。
+
+---
+
 ## 数据库
 
 海边用 SQLite（`data/seaside.db`），WAL 模式，2 worker 并发安全。
@@ -338,3 +398,4 @@ systemctl status caddy redis      # 反代 / 状态层
 | 2026-11-30 | 群内回复自动 @ 触发者（`<qqbot-at-user id="..." />`，必须走 markdown） |
 | 2026-11-30 | 修复：点按钮出来的菜单/二级页漏 @（互动事件 kind=interaction，改按 group_openid 判断） |
 | 2026-11-30 | 名片改为全局唯一：一个 openid 一张名片，换群不再重复注册；新增 `seaside.migrate` 合并历史重复档案 |
+| 2026-11-30 | 接入 22 张场景图：面板顶图 + 菜单封面带 + PIL 生成名片卡；`tools/build_images.py` 压图，Caddy `/static` 只读路由 |

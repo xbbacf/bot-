@@ -29,11 +29,12 @@ async def render_menu() -> str:
     ])
 
 
-async def render_main(db: aiosqlite.Connection, uid: Uid) -> str:
+async def account_snapshot(db: aiosqlite.Connection, uid: Uid) -> dict | None:
+    """名片要展示的全部数据：文字版和图片版共用一份，避免两边口径不一致。"""
     acc = await (await db.execute(
         "SELECT name,bio,title,status FROM account WHERE uid=?", (uid,))).fetchone()
     if not acc:
-        return "🌫 海面很安静。"
+        return None
     name, bio, title, status = acc
     nbond = (await (await db.execute(
         "SELECT COUNT(*) FROM bond WHERE (uid_a=? OR uid_b=?) AND status='active'",
@@ -48,38 +49,68 @@ async def render_main(db: aiosqlite.Connection, uid: Uid) -> str:
     rep, _n = await relation.reputation(db, uid)
     nres = await resonance.count(db, uid)
     ncap = await capsule.waiting(db, uid)
+    status_tip = {"anonymous": "全局匿名", "lowtide": "低潮"}.get(status, "正常")
+    return {
+        "uid": str(uid), "name": title or name, "real_name": name, "bio": bio,
+        "title": title, "status": status, "status_tip": status_tip,
+        "nbond": nbond, "necho": necho, "nwarm": nwarm, "npend": npend,
+        "nres": nres, "ncap": ncap, "rep": rep, "mood": pick("mood"),
+    }
 
-    status_tip = {"anonymous": "🌗 全局匿名", "lowtide": "🌑 低潮"}.get(status, "☀️ 正常")
 
+async def render_main(db: aiosqlite.Connection, uid: Uid) -> str:
+    snap = await account_snapshot(db, uid)
+    if snap is None:
+        return "🌫 海面很安静。"
+    BAR = "━━━━━━━━━━━━"
     lines = [
         "🪪 海边 · 名片",
         BAR,
-        f"🪪 {uid}  {title or name}",
-        f"💬 「{bio or '还没有留下话'}」",
+        f"🪪 {uid}  {snap['name']}",
+        f"💬 「{snap['bio'] or '还没有留下话'}」",
         BAR,
-        f"🌤 风评 · {rep}",
-        f"🪢 牵绊 {nbond}   🔥 余温 {nwarm}   🎐 回响 {nres}",
-        f"👤 状态 · {status_tip}",
+        f"🌤 风评 · {snap['rep']}",
+        f"🪢 牵绊 {snap['nbond']}   🔥 余温 {snap['nwarm']}   🎐 回响 {snap['nres']}",
+        f"👤 状态 · {_STATUS_ICON.get(snap['status'], '☀️')} {snap['status_tip']}",
     ]
-    todo = []
-    if necho:
-        todo.append(f"📮 {necho} 封回音")
-    if npend:
-        todo.append(f"🤝 {npend} 条申请")
-    if ncap:
-        todo.append(f"⏳ {ncap} 个胶囊")
-    if todo:
-        lines.append("　".join(todo))
+    lines += await _main_tail(db, uid, snap)
     lines += [BAR, f"🌙 {pick('mood')}"]
+    return "\n".join(lines)
 
+
+async def render_main_compact(db: aiosqlite.Connection, uid: Uid) -> str:
+    """名片卡已经用图片承载信息时，文字只留待办和提醒，不重复造一遍。"""
+    snap = await account_snapshot(db, uid)
+    if snap is None:
+        return "🌫 海面很安静。"
+    lines = [f"🪪 {uid}  {snap['name']}"]
+    lines += await _main_tail(db, uid, snap)
+    lines += [f"🌙 {pick('mood')}"]
+    return "\n".join(lines)
+
+
+_STATUS_ICON = {"anonymous": "🌗", "lowtide": "🌑"}
+
+
+async def _main_tail(db: aiosqlite.Connection, uid: Uid, snap: dict) -> list[str]:
+    """名片下方的动态行：待办、回响、到期胶囊，两种渲染共用。"""
+    lines: list[str] = []
+    todo = []
+    if snap["necho"]:
+        todo.append(f"📮 {snap['necho']} 封回音")
+    if snap["npend"]:
+        todo.append(f"🤝 {snap['npend']} 条申请")
+    if snap["ncap"]:
+        todo.append(f"⏳ {snap['ncap']} 个胶囊")
+    if todo:
+        lines.append("")
+        lines.append("　".join(todo))
     tease = await resonance.maybe_recall(db, uid)
     if tease:
         lines += ["", f"🎐 回响 · {tease}"]
-
     for text in await capsule.take_due(db, uid):
         lines += ["", f"⏳ 胶囊到期 · {text}"]
-
-    return "\n".join(lines)
+    return lines
 
 
 async def render_bond_line(db: aiosqlite.Connection, uid: Uid, row: tuple) -> str:

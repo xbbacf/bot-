@@ -7,3 +7,7 @@ __pycache__/
 .venv/
 *.log
 *.pem
+
+# 运行时生成的名片卡（由 cards.py 按内容哈希生成）
+static/gen/
+data/

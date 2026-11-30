@@ -707,6 +707,57 @@ class SeasideTest(unittest.IsolatedAsyncioTestCase):
         cur = await db.execute("SELECT COUNT(*) FROM account")
         self.assertEqual((await cur.fetchone())[0], 0)
 
+    async def test_images_off_by_default(self) -> None:
+        """没配图床就一个图都不发，不能因为没图把功能拖坏。"""
+        from seaside import images
+        self.assertEqual(images.banner("menu"), "")
+        self.assertEqual(images.gen_url("x.jpg"), "")
+
+    async def test_banner_markdown(self) -> None:
+        """配了图床就按平台语法发图：尺寸写在 alt 里。"""
+        from seaside import images
+        old = images.STATIC_URL
+        try:
+            images.STATIC_URL = "https://example.test/static"
+            line = images.banner("menu", 900, 225)
+            self.assertEqual(
+                line,
+                "![海边 #900px #225px](https://example.test/static/seaside/menu_strip.jpg)\n")
+            self.assertEqual(images.banner("not-a-panel"), "")
+        finally:
+            images.STATIC_URL = old
+
+    async def test_card_render_and_cache(self) -> None:
+        """名片卡能画出来，同一份数据复用同一张图（按内容哈希）。"""
+        import tempfile
+        from pathlib import Path
+
+        from seaside import cards, images as img
+        base = Path(img.__file__).resolve().parent.parent / "static" / "seaside" / "card_base.jpg"
+        if not (cards._HAS_PIL and base.exists()):
+            self.skipTest("没有 Pillow 或底图")
+        old_url, old_dir = img.STATIC_URL, img.STATIC_DIR
+        with tempfile.TemporaryDirectory() as tmp:
+            try:
+                root = Path(tmp)
+                (root / "seaside").mkdir()
+                (root / "seaside" / "card_base.jpg").write_bytes(base.read_bytes())
+                img.STATIC_URL, img.STATIC_DIR = "https://example.test/static", root
+                data = {"name": "清舟", "uid": "#ABC12", "bio": "会在深夜回话的人",
+                        "rep": "默默无闻", "bond": 1, "warm": 0, "res": 2,
+                        "status": "正常", "mood": "话会到，只是晚一点"}
+                if not cards.available():
+                    self.skipTest("本机没有中文字体，跳过名片卡渲染")
+                md = cards.markdown(data)
+                self.assertIn("https://example.test/static/gen/card-", md)
+                first = next((root / "gen").glob("card-*.jpg"))
+                self.assertGreater(first.stat().st_size, 2000, "生成的图太小，可能没画上字")
+                md2 = cards.markdown(data)
+                self.assertEqual(md, md2, "同样的数据应该复用同一张图")
+                self.assertEqual(len(list((root / "gen").glob("card-*.jpg"))), 1)
+            finally:
+                img.STATIC_URL, img.STATIC_DIR = old_url, old_dir
+
     @staticmethod
     async def _uid(db, openid: str, source: str | None = None) -> str:
         if source is None:
