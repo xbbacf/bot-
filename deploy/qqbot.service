@@ -1,0 +1,37 @@
+# 安装：
+#   sudo cp deploy/qqbot.service /etc/systemd/system/qqbot.service
+#   sudo systemctl daemon-reload && sudo systemctl enable --now qqbot
+#   journalctl -u qqbot -f
+#
+# 前置：/opt/qqbot-core 放好代码，.venv 已建好，/opt/qqbot-core/.env 已 chmod 600
+# 多 worker 必须同时配 QQ_REDIS_URL（见 .env.server），否则去重/限流会失效
+# 要网站控制端：.env 里补 ADMIN_PASSWORD + ADMIN_SECRET（ADMIN_ALLOW_WRITE 默认 false）
+[Unit]
+Description=QQ Bot (qqcore) Webhook
+After=network-online.target redis-server.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=qqbot
+Group=qqbot
+WorkingDirectory=/opt/qqbot-core
+Environment=PYTHONUNBUFFERED=1
+EnvironmentFile=/opt/qqbot-core/.env
+Environment=WEBHOOK_WORKERS=1
+ExecStart=/opt/qqbot-core/.venv/bin/python -m uvicorn deploy.asgi:app \
+    --host 127.0.0.1 --port 8080 --workers ${WEBHOOK_WORKERS} --no-access-log
+
+Restart=always
+RestartSec=3
+# 回调超时短，进程挂了要快速拉起
+TimeoutStopSec=10
+
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/qqbot-core
+
+[Install]
+WantedBy=multi-user.target
