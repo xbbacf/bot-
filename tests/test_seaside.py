@@ -246,7 +246,9 @@ class SeasideTest(unittest.IsolatedAsyncioTestCase):
             text = rec.texts[0]
             self.assertEqual(text.count("!["), 1, "菜单页只发一张图")
             self.assertIn("/seaside/main.jpg", text)
-            self.assertNotIn("漂流瓶 ·", text, "菜单文字应该全部删掉")
+            self.assertIn("海边 · 菜单", text, "菜单名要留着")
+            self.assertIn("🌙", text, "底部随机文案要留着")
+            self.assertNotIn("漂流瓶 ·", text, "六行分类介绍不该再出现")
             self.assertNotIn("━━", text)
             # 没图时必须退回文字菜单，不能发空白消息
             images.STATIC_URL = ""
