@@ -142,6 +142,20 @@ class SeasideTest(unittest.IsolatedAsyncioTestCase):
         rec = await self.say(c2c("/我的"))
         self.assertFalse(rec.texts[0].startswith("<qqbot-at-user"))
 
+    async def test_group_button_pages_mention_trigger_user(self) -> None:
+        """点按钮出来的页面（菜单/二级页/结果）也要 @ 触发的人。
+
+        群里按钮走 INTERACTION_CREATE，kind 是 interaction 而不是 group，
+        曾经只看 kind 导致菜单页全部漏 @。
+        """
+        await self.ensure(msg("/我的"))
+        for ev in (btn("sea:menu"), btn("sea:nav:bottle"), btn("sea:nav:rel"),
+                   btn("sea:nav:set"), btn("sea:settings")):
+            rec = Recorder()
+            self.assertTrue(await self.sea.handle(ev, rec), ev.button_data)
+            self.assertTrue(rec.texts[0].startswith('<qqbot-at-user id="u-A" />'),
+                            f"{ev.button_data} 没有 @ 触发者：{rec.texts[0][:40]}")
+
     async def test_card_is_separate_from_menu(self) -> None:
         """名片页只展示身份，导航在菜单页。"""
         rec = await self.say(msg("/我的"))

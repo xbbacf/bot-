@@ -1233,7 +1233,9 @@ class Seaside:
         kb = keyboard(rows) if rows else None
 
         # 群里回复时先 @ 触发的人（平台要求：@ 标签必须写在 markdown 内容里）
-        if ev is not None and ev.kind == "group" and ev.user_openid:
+        # 注意：群里的按钮互动事件 kind 是 interaction，只能按 group_openid 判断，
+        # 否则点按钮出来的菜单/二级页全部漏 @。
+        if ev is not None and ev.group_openid and ev.user_openid:
             text = f'<qqbot-at-user id="{ev.user_openid}" />\n{text}'
         try:
             ok = await respond(markdown={"content": text}, keyboard=kb)

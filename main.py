@@ -171,8 +171,9 @@ class App:
             }]},
         }
         content = title
-        if ev.kind == "group" and ev.user_openid:
+        if ev.group_openid and ev.user_openid:
             # 群内回复先 @ 触发的人（@ 标签必须写在 markdown 内容里）
+            # 按钮互动事件 kind 是 interaction，按 group_openid 判断才不会漏
             content = f'<qqbot-at-user id="{ev.user_openid}" />\n{title}'
         r = await self.send(ev, markdown={"content": content}, keyboard=keyboard)
         if r.ok:

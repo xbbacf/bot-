@@ -205,7 +205,7 @@ curl -s http://127.0.0.1:8080/healthz     # {"ok":true,"redis":true}
 
 ## 按钮与二级菜单
 
-群内回复会在正文前自动 @ 触发者：`<qqbot-at-user id="member_openid" />`。平台规定 @ 标签只能写在 markdown 内容里（`msg_type=2`），放进纯文本不解析；私聊不 @。
+群内回复会在正文前自动 @ 触发者：`<qqbot-at-user id="member_openid" />`。平台规定 @ 标签只能写在 markdown 内容里（`msg_type=2`），放进纯文本不解析；私聊不 @。注意判断条件是「有没有 `group_openid`」，不能只看事件 `kind`——群里点按钮走的是 `INTERACTION_CREATE`，`kind=interaction`，只看 `kind=group` 会让所有菜单/二级页漏 @。
 
 **名片页**（`/我的`）只有两个按钮：`🌊 打开菜单`、`⚙ 设置`。
 
@@ -323,3 +323,4 @@ systemctl status caddy redis      # 反代 / 状态层
 | 2026-11-30 | 修复：群内互动回错对象、按钮 permission 缺失、被动回复锚点、余温重燃唯一约束 |
 | 2026-11-30 | 新增注册门槛、名片与菜单分离、对话式输入、二级菜单 |
 | 2026-11-30 | 群内回复自动 @ 触发者（`<qqbot-at-user id="..." />`，必须走 markdown） |
+| 2026-11-30 | 修复：点按钮出来的菜单/二级页漏 @（互动事件 kind=interaction，改按 group_openid 判断） |
