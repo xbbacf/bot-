@@ -17,7 +17,7 @@ STATIC_DIR = Path(os.getenv("SEASIDE_STATIC_DIR")
 
 # 面板 → 顶图。横版 1200x604，聊天里按 900x453 显示。
 PANEL_IMG = {
-    "menu": "menu_strip",
+    "menu": "main",
     "me": "main",
     "bottle": "bottle",
     "rel": "rel",

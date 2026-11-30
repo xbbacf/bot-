@@ -279,8 +279,8 @@ SEASIDE_STATIC_DIR=/srv/qqbot-static          # 静态目录，也是名片卡�
 SEASIDE_CARD_FONT=...                         # 可选，指定中文字体文件
 ```
 
-图从哪来：`static/seaside/*.jpg` 是把原图压小后的产物（横版 1200×604、方形 480×480，
-合计约 1 MB），原图 zip 不入库。要重新生成：
+图从哪来：`static/seaside/*.jpg` 是把原图压小后的产物（横版 1200×604，合计约 1 MB），
+原图 zip 不入库。要重新生成：
 
 ```
 python3 tools/build_images.py <原图目录> static/seaside
@@ -290,7 +290,7 @@ python3 tools/build_images.py <原图目录> static/seaside
 
 | 面板 | 图 | 面板 | 图 |
 |---|---|---|---|
-| 菜单 | menu_strip（四张方形封面拼成一条） | 捞瓶结果 | bottle_result |
+| 菜单 | main（整页只发这一张，不配文字） | 捞瓶结果 | bottle_result |
 | 名片 | card_base（PIL 叠字，动态生成） | 看回音 | echo |
 | 漂流瓶 | bottle | 时间胶囊 | capsule |
 | 关系 | rel | 余温 | warmth |
@@ -304,8 +304,11 @@ python3 tools/build_images.py <原图目录> static/seaside
 用 PIL 叠字（`seaside/cards.py`），其他面板都是干净顶图 + 文字，换文案不用改图。
 名片卡按内容哈希缓存，同一份数据复用同一张图；渲染失败自动退回纯文字。
 
-**按钮封面用不了**：QQ 的键盘按钮只认纯文字 label，不支持图片。所以四张方形封面被拼成
-菜单顶部的一条封面带（`menu_strip`），分类入口仍然是文字按钮。
+**菜单页只有一张图**：标题、分类介绍、情绪句全部不发了，导航全靠下面的按钮，图就是那张
+主海景。没配图床时会退回文字版菜单（分类介绍照旧），不会出现空消息。
+
+**按钮封面用不了**：QQ 的键盘按钮只认纯文字 label，不支持图片；方形封面（17–20）暂时没地方
+放，先不入库。
 
 ---
 
@@ -398,4 +401,5 @@ systemctl status caddy redis      # 反代 / 状态层
 | 2026-11-30 | 群内回复自动 @ 触发者（`<qqbot-at-user id="..." />`，必须走 markdown） |
 | 2026-11-30 | 修复：点按钮出来的菜单/二级页漏 @（互动事件 kind=interaction，改按 group_openid 判断） |
 | 2026-11-30 | 名片改为全局唯一：一个 openid 一张名片，换群不再重复注册；新增 `seaside.migrate` 合并历史重复档案 |
-| 2026-11-30 | 接入 22 张场景图：面板顶图 + 菜单封面带 + PIL 生成名片卡；`tools/build_images.py` 压图，Caddy `/static` 只读路由 |
+| 2026-11-30 | 接入场景图：面板顶图 + PIL 生成名片卡；`tools/build_images.py` 压图，Caddy `/static` 只读路由 |
+| 2026-11-30 | 菜单页只留一张主海景图，标题/分类文案/情绪句全部删掉；没图时退回文字菜单 |

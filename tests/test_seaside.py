@@ -236,6 +236,25 @@ class SeasideTest(unittest.IsolatedAsyncioTestCase):
             self.assertIn(cat, labels)
         self.assertTrue(any(b["action"]["data"] == "sea:me" for b in buttons))
 
+    async def test_menu_page_is_one_image_only(self) -> None:
+        """配了图床后菜单页只有一张图，不再堆分类文案。"""
+        from seaside import images
+        old = images.STATIC_URL
+        try:
+            images.STATIC_URL = "https://example.test/static"
+            rec = await self.say(msg("/菜单"))
+            text = rec.texts[0]
+            self.assertEqual(text.count("!["), 1, "菜单页只发一张图")
+            self.assertIn("/seaside/main.jpg", text)
+            self.assertNotIn("漂流瓶 ·", text, "菜单文字应该全部删掉")
+            self.assertNotIn("━━", text)
+            # 没图时必须退回文字菜单，不能发空白消息
+            images.STATIC_URL = ""
+            rec = await self.say(msg("/菜单"))
+            self.assertIn("漂流瓶", rec.texts[0])
+        finally:
+            images.STATIC_URL = old
+
     async def test_click_then_type_to_cast(self) -> None:
         """点「投瓶」按钮 → 机器人问一句 → 直接打字就投出去。"""
         rec = await self.say(btn("sea:input:cast"))
@@ -722,7 +741,7 @@ class SeasideTest(unittest.IsolatedAsyncioTestCase):
             line = images.banner("menu", 900, 225)
             self.assertEqual(
                 line,
-                "![海边 #900px #225px](https://example.test/static/seaside/menu_strip.jpg)\n")
+                "![海边 #900px #225px](https://example.test/static/seaside/main.jpg)\n")
             self.assertEqual(images.banner("not-a-panel"), "")
         finally:
             images.STATIC_URL = old

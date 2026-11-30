@@ -793,7 +793,9 @@ class Seaside:
         ]
 
     async def _panel_menu(self, db, uid) -> tuple:
-        return images.banner("menu", 900, 225) + await render_menu(), [
+        # 菜单页只留一张图，不再堆分类文案（文字都在按钮上）
+        text = images.banner("menu") if images.enabled() else await render_menu()
+        return text, [
             [("🍾漂流瓶", "sea:nav:bottle", 1), ("🪢关系", "sea:nav:rel", 1)],
             [("🎐记忆", "sea:nav:memory", 1), ("🌊群体", "sea:nav:group", 1)],
             [("🪪我", "sea:nav:me", 1), ("⚙设置", "sea:nav:set", 1)],
