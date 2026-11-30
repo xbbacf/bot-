@@ -80,16 +80,78 @@ class SeasideTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(handled, "事件未被海边接管")
         return rec
 
-    async def test_identity_is_stable_and_scoped(self) -> None:
+    async def test_identity_is_global_across_groups(self) -> None:
+        """名片跟 openid 走，不跟群走：换群不换名片。"""
         db = await self.sea.db()
         from seaside.identity import resolve
 
         a1 = await resolve(db, "u-A", "group:g-1")
         a2 = await resolve(db, "u-A", "group:g-1")
-        other = await resolve(db, "u-A", "group:g-2")
+        other_group = await resolve(db, "u-A", "group:g-2")
+        private = await resolve(db, "u-A", "c2c")
         self.assertEqual(a1, a2)
-        self.assertNotEqual(a1, other)
+        self.assertEqual(a1, other_group, "同一个 QQ 号在不同群必须是同一张名片")
+        self.assertEqual(a1, private, "群聊和私聊也必须是同一张名片")
         self.assertTrue(str(a1).startswith("#"))
+        self.assertNotEqual(a1, await resolve(db, "u-B", "group:g-1"))
+
+    async def test_no_second_registration_in_another_group(self) -> None:
+        """在 A 群注册过，去 B 群直接就能用，不再弹注册。"""
+        await self.say(msg("/我的", openid="u-A", group="g-1"))
+        db = await self.sea.db()
+        uid = await self._uid(db, "u-A")
+
+        rec = Recorder()
+        handled = await self.sea.handle(msg("/我的", openid="u-A", group="g-2"), rec)
+        self.assertTrue(handled)
+        self.assertIn("海边 · 名片", rec.texts[0], "新群不该再要求注册")
+        self.assertNotIn("欢迎来到海边", rec.texts[0])
+        self.assertIn(str(uid), rec.texts[0])
+        self.assertEqual(await self._uid(db, "u-A"), uid)
+
+        # 两个群都留在 identity 里，但指向同一张名片
+        cur = await db.execute("SELECT DISTINCT uid FROM identity WHERE openid=?", ("u-A",))
+        self.assertEqual([r[0] for r in await cur.fetchall()], [uid])
+
+    async def test_merge_duplicate_accounts(self) -> None:
+        """历史数据：同一个 openid 被拆成两张名片，迁移后合成一张。"""
+        from seaside.identity import register as register_account
+        from seaside.migrate import merge_duplicate_accounts
+
+        db = await self.sea.db()
+        # 模拟旧数据：同名 openid 在两个群各建了一张（先注册的那张更早）
+        a = await register_account(db, "u-Z", "group:g-1", "老名片")
+        await db.execute("UPDATE account SET created_at=1.0 WHERE uid=?", (a,))
+        await db.execute("INSERT INTO account(uid,name,created_at,last_seen) "
+                         "VALUES('#OLD2','老名片',?,?)", (2.0, 2.0))
+        await db.execute("INSERT OR IGNORE INTO identity(openid,uid,source,last_seen) "
+                         "VALUES(?,?,?,?)", ("u-Z", "#OLD2", "group:g-2", 2.0))
+        await db.execute("INSERT INTO bottle(id,author,content,created_at) "
+                         "VALUES('b1','#OLD2','话说',1.0)")
+
+        report = await merge_duplicate_accounts(db)
+        self.assertEqual(len(report), 1)
+        cur = await db.execute("SELECT COUNT(*) FROM account WHERE name='老名片'")
+        self.assertEqual((await cur.fetchone())[0], 1)
+        cur = await db.execute("SELECT author FROM bottle WHERE id='b1'")
+        self.assertEqual((await cur.fetchone())[0], a)
+
+    async def test_merge_keeps_user_chosen_name(self) -> None:
+        """合并时名片号用最早那张，名字用他自己起的，不能被自动名盖掉。"""
+        from seaside.identity import register as register_account
+        from seaside.migrate import merge_duplicate_accounts
+
+        db = await self.sea.db()
+        a = await register_account(db, "u-Y", "group:g-1", "旅人AAAA")
+        await db.execute("UPDATE account SET created_at=1.0 WHERE uid=?", (a,))
+        await db.execute("INSERT INTO account(uid,name,created_at,last_seen) "
+                         "VALUES('#QING','清舟',?,?)", (2.0, 2.0))
+        await db.execute("INSERT OR IGNORE INTO identity(openid,uid,source,last_seen) "
+                         "VALUES(?,?,?,?)", ("u-Y", "#QING", "group:g-2", 2.0))
+
+        await merge_duplicate_accounts(db)
+        cur = await db.execute("SELECT name FROM account WHERE uid=?", (a,))
+        self.assertEqual((await cur.fetchone())[0], "清舟")
 
     async def test_panel(self) -> None:
         rec = await self.say(msg("/我的"))

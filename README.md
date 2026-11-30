@@ -199,7 +199,20 @@ curl -s http://127.0.0.1:8080/healthz     # {"ok":true,"redis":true}
 
 ### 注册
 
-第一次触发机器人时只显示欢迎卡，必须点「📝 注册名片」并输入 1–12 字的名字才能用其他功能。平台 ID（openid）与名片号绑定后固定不变；私聊和每个群各是一张独立名片（QQ 的 openid 按场景发放，这是平台机制）。
+第一次触发机器人时只显示欢迎卡，必须点「📝 注册名片」并输入 1–12 字的名字才能用其他功能。
+
+**名片全局唯一，一个 QQ 号只有一张**：平台 ID（openid）绑定的名片号固定不变，换群、换私聊都用同一张名片，在 A 群注册过，去 B 群直接就可用，不会再要求注册。
+
+> 身份判断只看 `openid`，不看 `(openid, 来源群)`。早期版本按「群」隔离身份，同一个号在不同群会各注册一次；如果数据库是那一版建的，跑一次迁移把重复档案合并：
+> ```
+> systemctl stop qqbot
+> sudo -u qqbot sqlite3 data/seaside.db ".backup /root/seaside-backup.db"   # 安全备份（含 WAL）
+> sudo -u qqbot .venv/bin/python3 -m seaside.migrate data/seaside.db
+> systemctl start qqbot
+> ```
+> 迁移规则：名片号用最早那张（最先绑定的最稳定），名字用他自己输入过的（自动名「旅人XXXX」会被替换），瓶子/回音/牵绊/墙/胶囊/往来/每日计数全部搬过去，可重复执行。
+
+> 备份千万别只 `cp` 一个 `seaside.db`：WAL 模式下最新数据还在 `seaside.db-wal` 里，只拷主文件会拿到旧快照，删掉 WAL 就等于丢数据。用上面的 `.backup` 命令，或者停服后主文件和 `-wal`、`-shm` 一起拷。
 
 ---
 
@@ -243,7 +256,7 @@ curl -s http://127.0.0.1:8080/healthz     # {"ok":true,"redis":true}
 | 表 | 内容 |
 |---|---|
 | `account` | 名片（uid、名字、简介、称号、状态） |
-| `identity` | openid → 名片映射 |
+| `identity` | openid → 名片映射（一个 openid 多行，每行一个场景，但都指向同一张名片） |
 | `bottle` / `echo` | 漂流瓶 / 回音 |
 | `pending_pick` | 手里正拿着的瓶子 |
 | `relation` | 单向心意 |
@@ -324,3 +337,4 @@ systemctl status caddy redis      # 反代 / 状态层
 | 2026-11-30 | 新增注册门槛、名片与菜单分离、对话式输入、二级菜单 |
 | 2026-11-30 | 群内回复自动 @ 触发者（`<qqbot-at-user id="..." />`，必须走 markdown） |
 | 2026-11-30 | 修复：点按钮出来的菜单/二级页漏 @（互动事件 kind=interaction，改按 group_openid 判断） |
+| 2026-11-30 | 名片改为全局唯一：一个 openid 一张名片，换群不再重复注册；新增 `seaside.migrate` 合并历史重复档案 |
