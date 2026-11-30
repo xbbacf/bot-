@@ -134,6 +134,14 @@ class SeasideTest(unittest.IsolatedAsyncioTestCase):
         await self.sea.handle(msg("/我的", openid="u-A"), rec)
         self.assertEqual(await self._uid(db, "u-A"), uid1)
 
+    async def test_group_reply_mentions_trigger_user(self) -> None:
+        """群里回复要先 @ 触发的人，私聊不加。"""
+        rec = await self.say(msg("/我的"))
+        self.assertTrue(rec.texts[0].startswith('<qqbot-at-user id="u-A" />'))
+
+        rec = await self.say(c2c("/我的"))
+        self.assertFalse(rec.texts[0].startswith("<qqbot-at-user"))
+
     async def test_card_is_separate_from_menu(self) -> None:
         """名片页只展示身份，导航在菜单页。"""
         rec = await self.say(msg("/我的"))

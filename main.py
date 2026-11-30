@@ -170,7 +170,11 @@ class App:
                 } for i, (label, act, style) in enumerate(items)],
             }]},
         }
-        r = await self.send(ev, markdown={"content": title}, keyboard=keyboard)
+        content = title
+        if ev.kind == "group" and ev.user_openid:
+            # 群内回复先 @ 触发的人（@ 标签必须写在 markdown 内容里）
+            content = f'<qqbot-at-user id="{ev.user_openid}" />\n{title}'
+        r = await self.send(ev, markdown={"content": content}, keyboard=keyboard)
         if r.ok:
             return
         log.warning("Markdown/按钮失败(%s)，降级纯文本：%s", r.reason, r.code)
