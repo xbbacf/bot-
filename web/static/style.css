@@ -4,11 +4,13 @@
 
 /* ---------- 主题 ---------- */
 :root{
-  --bg: #070b12;
-  --bg-2: #0a1220;
+  /* 底色跟着主题走，不再是纯黑 */
+  --bg: #0d2033;
+  --bg-2: #123a56;
+  --bg-3: #0b2b45;
   --blob-1: #2f6fa8;
-  --blob-2: #7b5aa6;
-  --blob-3: #1d5c74;
+  --blob-2: #4a6fb0;
+  --blob-3: #1d6f7e;
   --accent: #8fd6ff;
   --accent-2: #b9e6ff;
   --accent-ink: #04121c;
@@ -27,12 +29,14 @@
   --mono: ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
 }
 html[data-theme="pearl"]{
-  --blob-1:#6b7488; --blob-2:#8d7f9c; --blob-3:#4a5568;
+  --bg:#1b2029; --bg-2:#333a47; --bg-3:#252b36;
+  --blob-1:#7c8698; --blob-2:#9a90aa; --blob-3:#5f7286;
   --accent:#f4f7fb; --accent-2:#ffffff; --accent-ink:#0a1018;
   --glow: rgba(244,247,251,.5);
 }
 html[data-theme="pink"]{
-  --blob-1:#a8356f; --blob-2:#7b3a8f; --blob-3:#5a2b63;
+  --bg:#241022; --bg-2:#43203a; --bg-3:#301534;
+  --blob-1:#b23a78; --blob-2:#7f3f99; --blob-3:#6d2a63;
   --accent:#ffb6d5; --accent-2:#ffd3e6; --accent-ink:#220714;
   --glow: rgba(255,182,213,.55);
 }
@@ -41,7 +45,7 @@ html[data-theme="pink"]{
 html,body{height:100%}
 /* 渐变放 html 上，负 z-index 的光斑才不会被子元素的背景盖住 */
 html{
-  background:linear-gradient(160deg,var(--bg) 0%,var(--bg-2) 55%,#05080e 100%);
+  background:linear-gradient(160deg,var(--bg) 0%,var(--bg-2) 55%,var(--bg-3) 100%);
   background-attachment:fixed;
 }
 body{
