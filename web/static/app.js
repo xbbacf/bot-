@@ -107,7 +107,7 @@
     $("#pageTitle").textContent = TITLES[page];
     $$(".page").forEach((p) => p.classList.toggle("on", p.dataset.page === page));
     $$("#nav a").forEach((a) => a.classList.toggle("on", a.dataset.page === page));
-    $("#side").classList.remove("open");
+    closeSide();
     ({
       overview: loadOverview, seaside: loadSeaside, live: () => {},
       events: loadEvents, deliveries: loadDeliveries, send: prepareSend,
@@ -115,7 +115,19 @@
     }[page] || (() => {}))();
   }
   window.addEventListener("hashchange", route);
-  $("#burger").addEventListener("click", () => $("#side").classList.toggle("open"));
+  function closeSide() {
+    $("#side").classList.remove("open");
+    $("#scrim").classList.remove("on");
+  }
+  function openSide() {
+    $("#side").classList.add("open");
+    $("#scrim").classList.add("on");
+  }
+  $("#burger").addEventListener("click", () =>
+    $("#side").classList.contains("open") ? closeSide() : openSide());
+  $("#scrim").addEventListener("click", closeSide);
+  $$("#nav a").forEach((a) => a.addEventListener("click", closeSide));
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeSide(); });
 
   // ---------- 概览 ----------
   async function loadOverview() {
@@ -169,6 +181,13 @@
         "在海里": s.bottles.floating, "等潮": s.bottles.waiting,
         "封着": s.bottles.sealed, "已海葬": s.bottles.buried,
       }, "还没有瓶子");
+      const st = s.state || {};
+      $("#seaState").innerHTML = kv([
+        ["海况", st.line || "—"],
+        ["月相", st.moon || "—"],
+        ["现在雾夜", st.deep_night ? "是" : "否"],
+        ["下一次潮", st.next_tide ? new Date(st.next_tide * 1000).toLocaleString("zh-CN", { hour12: false }) : "—"],
+      ]);
       $("#seaRel").innerHTML = kv([
         ["牵绊 · 待同意", s.bonds.pending],
         ["牵绊 · 解除中", s.bonds.dissolving],
@@ -201,11 +220,19 @@
     } catch (e) { toast(e.message, true); }
   }
   function eventRow(x) {
-    const brief = [x.content, x.button_data, x.msg_id].filter(Boolean).join(" · ");
+    const brief = [x.content, x.button_data].filter(Boolean).join(" · ");
+    const ids = [
+      x.event_id ? "event " + x.event_id : "",
+      x.msg_id ? "msg " + x.msg_id : "",
+    ].filter(Boolean).join("  ");
     return `<div class="trow click" data-json='${esc(JSON.stringify(x))}'>
       <span class="t">${hhmmss(x.ts)}</span>
       <span class="tag">${esc(x.type)}</span>
-      <span class="body">${esc(mask(x.user) || "—")} ${brief ? "· " + esc(brief) : ""}</span>
+      <span class="body">
+        <span class="u">${esc(x.user || "—")}</span>
+        ${brief ? '<span class="brief">· ' + esc(brief) + "</span>" : ""}
+        ${ids ? '<span class="ids" title="点击展开完整字段">' + esc(ids) + "</span>" : ""}
+      </span>
     </div>`;
   }
 

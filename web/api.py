@@ -31,6 +31,23 @@ from .auth import AdminAuth, make_token
 log = logging.getLogger("admin")
 
 OPENID_RE = re.compile(r"^[A-Za-z0-9_\-]{8,128}$")
+
+
+def _sea_state() -> dict:
+    """海边的时空信息（节气/月相/海况/下一潮/雾夜），只读聚合。"""
+    try:
+        from seaside import engine as sea_engine
+        ts = time.time()
+        return {
+            "line": sea_engine.state_line(ts),
+            "state": sea_engine.sea_state(ts),
+            "moon": sea_engine.moon_phase(ts),
+            "deep_night": sea_engine.is_deep_night(ts),
+            "next_tide": int(sea_engine.next_tide(ts)),
+        }
+    except Exception as e:                      # noqa: BLE001
+        log.warning("海况读取失败：%s", e)
+        return {}
 MAX_TEXT = 2000
 
 
@@ -209,6 +226,7 @@ def make_admin_router(ctx, auth: AdminAuth, screens: dict, routes: dict) -> APIR
                                            (now - 86400,)),
                 "inbox_pending": await count(
                     "SELECT COUNT(*) FROM inbox WHERE delivered=0"),
+                "state": _sea_state(),
                 "note": "只给聚合数字，不下发任何一句话的内容",
             }
         except Exception as e:                      # noqa: BLE001

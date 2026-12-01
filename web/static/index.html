@@ -34,6 +34,7 @@
 
 <!-- 主界面 -->
 <div id="app" class="app hidden">
+  <div id="scrim" class="scrim"></div>
   <aside id="side" class="side">
     <div class="brand">
       <span class="brand-mark">🌊</span>
@@ -107,7 +108,20 @@
             <div id="seaRel" class="kv"></div>
           </div>
         </div>
-        <p class="muted note">只显示聚合数字，不展示任何一句话的内容 —— 海边的匿名承诺在管理端也成立。</p>
+        <div class="cols">
+          <div class="card">
+            <div class="card-head"><h2>海况 · 时空</h2><span class="hint">按服务器时间算</span></div>
+            <div id="seaState" class="kv"></div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h2>说明</h2></div>
+            <p class="muted" style="margin:0;font-size:12.5px">
+              只显示聚合数字，不展示任何一句话的内容 —— 海边的匿名承诺在管理端也成立。<br><br>
+              海况跟着真实时间走：24 节气、月相、季节事件、23:00–01:00 雾夜，下一场潮是 0 点或 12 点。
+            </p>
+          </div>
+        </div>
+        <p class="muted note">数据来自 <code>data/seaside.db</code>，只读。</p>
       </section>
 
       <!-- 实时 -->
