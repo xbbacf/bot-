@@ -18,7 +18,7 @@ export async function fetchLoginPassword(password: string): Promise<{ ok: boolea
     const body = await res.json().catch(() => ({}));
     return { ok: false, message: body?.detail || '密码不正确' };
   } catch (e: any) {
-    return { ok: false, message: e?.message || '网络错误' };
+    return { ok: false, message: e?.message === 'Failed to fetch' ? '连不上服务器，检查网络后重试' : e?.message || '网络错误' };
   }
 }
 

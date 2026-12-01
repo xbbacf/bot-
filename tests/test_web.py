@@ -85,6 +85,11 @@ class TestMountAndAuth(unittest.TestCase):
         self.assertEqual(client.get("/admin/api/overview").status_code, 401)
         bad = client.post("/admin/api/auth/login", json={"password": "wrong"})
         self.assertEqual(bad.status_code, 401)
+        # 手机输入法容易带中文/全角字符，不能因此 500
+        cjk = client.post("/admin/api/auth/login", json={"password": "密码"})
+        self.assertEqual(cjk.status_code, 401)
+        long_cjk = client.post("/admin/api/auth/login", json={"password": "qqbot－全角" * 20})
+        self.assertEqual(long_cjk.status_code, 401)
         ok = client.post("/admin/api/auth/login", json={"password": "pw-123"})
         self.assertEqual(ok.status_code, 200)
         self.assertTrue(ok.json()["ok"])

@@ -51,7 +51,14 @@ class AdminAuth:
         )
 
     def login_ok(self, password: str) -> bool:
-        return hmac.compare_digest(password, self.s.admin_password or "")
+        # 密码可能带中文/全角字符（手机输入法常见），str 直接比会抛
+        # TypeError: comparing strings with non-ASCII characters is not supported
+        # 统一转成 UTF-8 字节再比，长度不等直接失败。
+        expected = (self.s.admin_password or "").encode("utf-8")
+        given = password.encode("utf-8", "surrogatepass")
+        if len(given) != len(expected):
+            return False
+        return hmac.compare_digest(given, expected)
 
     def cookie_kwargs(self) -> dict[str, Any]:
         return dict(
