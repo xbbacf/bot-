@@ -372,18 +372,15 @@ python3 tools/build_images.py <原图目录> static/seaside
 
 `https://你的域名/admin/`，密码登录（`ADMIN_PASSWORD`）。默认只读，需要网页发消息时再开 `ADMIN_ALLOW_WRITE=true`。
 
-**界面**（2026-12 第三版）：照着开源后台 **shadcn-admin / shadcn/ui dashboard** 的视觉语言重做，不再用玻璃和流光 ——
+**界面**（2026-12 第四版）：**直接使用开源后台框架 Tabler**（Bootstrap 5 系，MIT），不再手写视觉 ——
 
-- 中性色底 + 白色卡片 + 1px 细边框 + 8/12px 圆角，阴影只留 1px 级别
-- 强调色只用在一处：数据、主按钮、选中态；不铺满页面
-- **浅色 / 深色两套**（顶栏 ◐ 切换，记住选择），另有白/蓝/粉三种强调色
-- 左侧 220px 侧栏（图标 + 文字），移动端收成抽屉；表格窄屏自动堆叠
-- 全部原生 CSS + JS，无 CDN、无 UI 框架依赖
+- 框架文件本地托管：`web/static/vendor/tabler/`（CSS 548 KB + JS 137 KB），管理端不引任何 CDN
+- 侧栏（`navbar-vertical`）+ 顶栏 + 页面标题 + 卡片/表格全部用 Tabler 组件类，登录页也是 Tabler 卡片
+- 浅色 / 深色两套（顶栏 ◐ 切换，记住选择）；强调色用框架默认蓝
+- 移动端侧栏滑出抽屉 + 遮罩，表格横向滚动
+- 我们只补了少量自有样式（`style.css`）：流量柱、横向条形、可点开的 ID、轻提示
 
-设计来源（均为开源项目，仅借鉴视觉，不引依赖）：
-[shadcn-admin](https://github.com/satnaing/shadcn-admin)、
-[Shadboard](https://github.com/qualiora/shadboard)、
-[Tabler](https://github.com/tabler/tabler)。
+许可说明见 `web/static/vendor/tabler/NOTICE.md`。
 
 **首页监控**（照 SRE 的 RED/Golden Signals 来排，不用堆指标）：
 
@@ -516,6 +513,7 @@ systemctl status caddy redis      # 反代 / 状态层
 | 2026-12-01 | 控制台重做：左侧导航深色工作台、8 个页面全接真实接口、新增海边聚合数据页；删掉用不上的会话/菜单页 |
 | 2026-12-01 | 控制台换液态玻璃 / 流光玻璃风格，白/蓝/粉三套配色可切换并记忆 |
 | 2026-12-01 | 控制台改为仿 shadcn-admin 的中性色后台风格：细边框卡片、浅色/深色切换、白蓝粉强调色；去掉玻璃与流光 |
+| 2026-12-01 | 控制台改为直接接入开源后台框架 Tabler（MIT，本地托管）；页面全部改用其组件类，保留明暗切换 |
 | 2026-12-01 | 控制台底色改为跟随主题的相近色（海军蓝/梅子紫/珍珠灰），去掉纯黑底 |
 | 2026-12-01 | 控制台优化：手机端关闭流光与光斑动画、模糊半径下调；侧栏点导航/点遮罩/Esc 都能收起；事件页显示 event_id 与 msg_id；海边数据页新增海况·时空卡片 |
 | 2026-12-01 | 事件/投递里的完整 OpenID 改为「存储完整、默认打码、点一下显示」；接口只有带 `reveal=1` 才返回完整 ID |

@@ -1,251 +1,311 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-bs-theme="light">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex,nofollow">
-<meta name="color-scheme" content="dark">
-<script>
-  try {
-    document.documentElement.dataset.theme = localStorage.getItem("sea-theme") || "blue";
-    document.documentElement.dataset.mode = localStorage.getItem("sea-mode") || "light";
-  } catch (e) {
-    document.documentElement.dataset.theme = "blue";
-    document.documentElement.dataset.mode = "light";
-  }
-</script>
 <title>QQ Bot · 海边控制台</title>
+<!-- Tabler（MIT）：本地托管，见 vendor/tabler/NOTICE.md -->
+<link rel="stylesheet" href="/admin/vendor/tabler/tabler.min.css">
 <link rel="stylesheet" href="/admin/style.css">
+<script>
+  try { document.documentElement.setAttribute("data-bs-theme",
+        localStorage.getItem("sea-mode") || "light"); } catch (e) {}
+</script>
 </head>
-<body>
+<body class="layout-fluid">
 
-<!-- 登录 -->
-<section id="login" class="login hidden">
-  <form class="login-card" id="loginForm" autocomplete="on">
-    <div class="login-brand"><span class="wave">🌊</span></div>
-    <h1>海边 · 控制台</h1>
-    <p class="muted">登录后查看运行状态。默认只读，写操作需服务端开启 <code>ADMIN_ALLOW_WRITE</code>。</p>
-    <label class="field">
-      <span>管理员密码</span>
-      <input id="password" type="password" placeholder="••••••••" autocomplete="current-password" required>
-    </label>
-    <button class="btn primary wide" type="submit">登录</button>
-    <p id="loginErr" class="err"></p>
-  </form>
+<section id="login" class="login-wrap hidden">
+  <div class="card shadow-sm" style="width:min(400px,100%)">
+    <div class="card-body p-4">
+      <div class="fs-1 mb-2">🌊</div>
+      <h2 class="h2 mb-1">海边 · 控制台</h2>
+      <p class="text-secondary small">登录后查看运行状态。默认只读，写操作需服务端开启 <code>ADMIN_ALLOW_WRITE</code>。</p>
+      <form id="loginForm">
+        <div class="mb-3">
+          <label class="form-label">管理员密码</label>
+          <input id="password" type="password" class="form-control"
+                 placeholder="••••••••" autocomplete="current-password" required>
+        </div>
+        <button class="btn btn-primary w-100" type="submit">登录</button>
+        <p id="loginErr" class="text-danger small mt-2 mb-0"></p>
+      </form>
+    </div>
+  </div>
 </section>
 
-<!-- 主界面 -->
-<div id="app" class="app hidden">
-  <div id="scrim" class="scrim"></div>
-  <aside id="side" class="side">
-    <div class="brand">
-      <span class="brand-mark">🌊</span>
-      <span class="brand-text">海边<small>控制台</small></span>
-    </div>
-    <nav class="nav" id="nav">
-      <a href="#overview" data-page="overview"><i>◧</i><span>概览</span></a>
-      <a href="#seaside" data-page="seaside"><i>🐚</i><span>海边数据</span></a>
-      <a href="#live" data-page="live"><i>≈</i><span>实时流</span></a>
-      <a href="#events" data-page="events"><i>≡</i><span>事件</span></a>
-      <a href="#deliveries" data-page="deliveries"><i>➤</i><span>投递</span></a>
-      <a href="#send" data-page="send"><i>✉</i><span>发消息</span></a>
-      <a href="#audit" data-page="audit"><i>◎</i><span>审计</span></a>
-      <a href="#config" data-page="config"><i>⚙</i><span>配置</span></a>
-    </nav>
-    <div class="side-foot">
-      <div class="who" id="who">—</div>
-      <button id="logout" class="btn ghost small icon" title="登出">⏻</button>
+<div id="app" class="page hidden">
+
+  <aside class="navbar navbar-vertical navbar-expand-lg" data-bs-theme="dark">
+    <div class="container-fluid">
+      <h1 class="navbar-brand navbar-brand-autodark">
+        <span class="me-2">🌊</span>海边
+      </h1>
+      <button class="navbar-toggler" type="button" id="burger" aria-label="菜单">
+        <span class="navbar-toggler-icon"></span>
+      </button>
+      <div class="collapse navbar-collapse" id="sidebar">
+        <ul class="navbar-nav pt-lg-3" id="nav">
+          <li class="nav-item active"><a class="nav-link" href="#overview" data-page="overview">
+            <span class="nav-link-icon">◧</span><span class="nav-link-title">概览</span></a></li>
+          <li class="nav-item"><a class="nav-link" href="#seaside" data-page="seaside">
+            <span class="nav-link-icon">🐚</span><span class="nav-link-title">海边数据</span></a></li>
+          <li class="nav-item"><a class="nav-link" href="#live" data-page="live">
+            <span class="nav-link-icon">≈</span><span class="nav-link-title">实时流</span></a></li>
+          <li class="nav-item"><a class="nav-link" href="#events" data-page="events">
+            <span class="nav-link-icon">≡</span><span class="nav-link-title">事件</span></a></li>
+          <li class="nav-item"><a class="nav-link" href="#deliveries" data-page="deliveries">
+            <span class="nav-link-icon">➤</span><span class="nav-link-title">投递</span></a></li>
+          <li class="nav-item"><a class="nav-link" href="#send" data-page="send">
+            <span class="nav-link-icon">✉</span><span class="nav-link-title">发消息</span></a></li>
+          <li class="nav-item"><a class="nav-link" href="#audit" data-page="audit">
+            <span class="nav-link-icon">◎</span><span class="nav-link-title">审计</span></a></li>
+          <li class="nav-item"><a class="nav-link" href="#config" data-page="config">
+            <span class="nav-link-icon">⚙</span><span class="nav-link-title">配置</span></a></li>
+        </ul>
+        <div class="mt-auto pb-2 px-2">
+          <div class="text-secondary small mb-2" id="who">—</div>
+          <button class="btn btn-sm btn-outline-light w-100" id="logout">登出</button>
+        </div>
+      </div>
     </div>
   </aside>
 
-  <main class="main">
-    <header class="topbar">
-      <button id="burger" class="btn ghost icon only-mobile" aria-label="菜单">☰</button>
-      <h1 id="pageTitle">概览</h1>
-      <div class="chips" id="chips"></div>
-      <div class="themes" id="themes" title="强调色">
-        <button data-theme="pearl" aria-label="白">白</button>
-        <button data-theme="blue" aria-label="蓝">蓝</button>
-        <button data-theme="pink" aria-label="粉">粉</button>
+  <div class="page-wrapper">
+    <header class="navbar navbar-expand-md d-print-none">
+      <div class="container-xl d-flex align-items-center gap-2">
+        <div class="page-pretitle d-none d-md-block">QQ 机器人 · 海边</div>
+        <div class="ms-auto d-flex align-items-center gap-2 flex-wrap justify-content-end" id="chips"></div>
+        <button class="btn btn-icon btn-ghost-secondary" id="mode" title="明暗切换">◐</button>
       </div>
-      <button id="mode" class="btn ghost icon" title="明暗切换">◐</button>
     </header>
 
-    <div class="content" id="content">
+    <div class="page-header d-print-none">
+      <div class="container-xl">
+        <div class="row g-2 align-items-center">
+          <div class="col"><h2 class="page-title" id="pageTitle">概览</h2></div>
+        </div>
+      </div>
+    </div>
 
-      <!-- 概览 -->
-      <section class="page" data-page="overview">
-        <div class="metrics" id="ovMetrics"></div>
-        <div class="cols cols-3">
-          <div class="card">
-            <div class="card-head"><h2>最近 30 分钟流量</h2><span class="hint" id="ovTrafficSum">—</span></div>
-            <div id="ovTraffic" class="spark"></div>
-            <div id="ovTrafficAxis" class="axis"></div>
-          </div>
-          <div class="card">
-            <div class="card-head"><h2>事件类型 Top</h2></div>
-            <div id="ovTypes" class="bars"></div>
-          </div>
-          <div class="card">
-            <div class="card-head"><h2>功能使用 Top</h2><span class="hint">近 200 条事件</span></div>
-            <div id="ovFeatures" class="bars"></div>
-          </div>
-        </div>
-        <div class="cols">
-          <div class="card">
-            <div class="card-head"><h2>系统状态</h2></div>
-            <div id="ovHealth" class="kv"></div>
-          </div>
-          <div class="card">
-            <div class="card-head"><h2>错误码 Top</h2></div>
-            <div id="ovErrors" class="bars"></div>
-          </div>
-        </div>
-        <div class="card">
-          <div class="card-head"><h2>最近事件</h2><a class="link" href="#events">全部</a></div>
-          <div id="ovRecent" class="feed mini"></div>
-        </div>
-      </section>
+    <div class="page-body">
+      <div class="container-xl">
 
-      <!-- 海边数据 -->
-      <section class="page" data-page="seaside">
-        <div class="metrics" id="seaMetrics"></div>
-        <div class="cols">
-          <div class="card">
-            <div class="card-head"><h2>漂流瓶</h2><span class="hint">按状态</span></div>
-            <div id="seaBottles" class="bars"></div>
-          </div>
-          <div class="card">
-            <div class="card-head"><h2>关系与内容</h2></div>
-            <div id="seaRel" class="kv"></div>
-          </div>
-        </div>
-        <div class="cols">
-          <div class="card">
-            <div class="card-head"><h2>海况 · 时空</h2><span class="hint">按服务器时间算</span></div>
-            <div id="seaState" class="kv"></div>
-          </div>
-          <div class="card">
-            <div class="card-head"><h2>说明</h2></div>
-            <p class="muted" style="margin:0;font-size:12.5px">
-              只显示聚合数字，不展示任何一句话的内容 —— 海边的匿名承诺在管理端也成立。<br><br>
-              海况跟着真实时间走：24 节气、月相、季节事件、23:00–01:00 雾夜，下一场潮是 0 点或 12 点。
-            </p>
-          </div>
-        </div>
-        <p class="muted note">数据来自 <code>data/seaside.db</code>，只读。</p>
-      </section>
-
-      <!-- 实时 -->
-      <section class="page" data-page="live">
-        <div class="card">
-          <div class="card-head">
-            <h2>实时流 <span id="sseState" class="pill">连接中…</span></h2>
-            <div class="tools">
-              <button class="btn ghost small" id="livePause">暂停</button>
-              <button class="btn ghost small" id="liveClear">清空</button>
+        <!-- 概览 -->
+        <section class="tab-page" data-page="overview">
+          <div class="row row-cards" id="ovMetrics"></div>
+          <div class="row row-cards mt-1">
+            <div class="col-lg-5">
+              <div class="card">
+                <div class="card-header"><h3 class="card-title">最近 30 分钟流量</h3>
+                  <div class="card-actions text-secondary" id="ovTrafficSum">—</div></div>
+                <div class="card-body">
+                  <div id="ovTraffic" class="spark"></div>
+                  <div id="ovTrafficAxis" class="axis"></div>
+                </div>
+              </div>
+            </div>
+            <div class="col-lg-4">
+              <div class="card">
+                <div class="card-header"><h3 class="card-title">事件类型 Top</h3></div>
+                <div class="card-body"><div id="ovTypes" class="bars"></div></div>
+              </div>
+            </div>
+            <div class="col-lg-3">
+              <div class="card">
+                <div class="card-header"><h3 class="card-title">错误码 Top</h3></div>
+                <div class="card-body"><div id="ovErrors" class="bars"></div></div>
+              </div>
             </div>
           </div>
-          <div class="seg" id="liveFilter">
-            <button data-f="all" class="on">全部</button>
-            <button data-f="event">事件</button>
-            <button data-f="delivery">投递</button>
-            <button data-f="audit">审计</button>
-          </div>
-          <div id="liveLog" class="feed"></div>
-        </div>
-      </section>
-
-      <!-- 事件 -->
-      <section class="page" data-page="events">
-        <div class="card">
-          <div class="card-head">
-            <h2>最近事件</h2>
-            <div class="tools">
-              <input id="evType" class="input" placeholder="按类型过滤，如 GROUP_AT_MESSAGE_CREATE">
-              <button id="evReload" class="btn ghost small">刷新</button>
+          <div class="row row-cards mt-1">
+            <div class="col-lg-4">
+              <div class="card">
+                <div class="card-header"><h3 class="card-title">功能使用 Top</h3>
+                  <div class="card-actions text-secondary small">近 200 条事件</div></div>
+                <div class="card-body"><div id="ovFeatures" class="bars"></div></div>
+              </div>
+            </div>
+            <div class="col-lg-4">
+              <div class="card">
+                <div class="card-header"><h3 class="card-title">系统状态</h3></div>
+                <div class="card-body"><div id="ovHealth" class="kv"></div></div>
+              </div>
+            </div>
+            <div class="col-lg-4">
+              <div class="card">
+                <div class="card-header"><h3 class="card-title">最近事件</h3>
+                  <div class="card-actions"><a href="#events" class="link">全部</a></div></div>
+                <div class="card-body p-0"><div id="ovRecent" class="feed mini"></div></div>
+              </div>
             </div>
           </div>
-          <div id="eventsTable" class="table"></div>
-        </div>
-      </section>
+        </section>
 
-      <!-- 投递 -->
-      <section class="page" data-page="deliveries">
-        <div class="card">
-          <div class="card-head">
-            <h2>投递记录</h2>
-            <label class="check"><input type="checkbox" id="dvUnknown"> 只看未知送达</label>
+        <!-- 海边数据 -->
+        <section class="tab-page" data-page="seaside">
+          <div class="row row-cards" id="seaMetrics"></div>
+          <div class="row row-cards mt-1">
+            <div class="col-lg-5">
+              <div class="card">
+                <div class="card-header"><h3 class="card-title">漂流瓶</h3>
+                  <div class="card-actions text-secondary small">按状态</div></div>
+                <div class="card-body"><div id="seaBottles" class="bars"></div></div>
+              </div>
+            </div>
+            <div class="col-lg-4">
+              <div class="card">
+                <div class="card-header"><h3 class="card-title">关系与内容</h3></div>
+                <div class="card-body"><div id="seaRel" class="kv"></div></div>
+              </div>
+            </div>
+            <div class="col-lg-3">
+              <div class="card">
+                <div class="card-header"><h3 class="card-title">海况 · 时空</h3>
+                  <div class="card-actions text-secondary small">服务器时间</div></div>
+                <div class="card-body"><div id="seaState" class="kv"></div></div>
+              </div>
+            </div>
           </div>
-          <div id="deliveriesTable" class="table"></div>
-        </div>
-      </section>
+          <p class="text-secondary small mt-2">只显示聚合数字，不展示任何一句话的内容 —— 海边的匿名承诺在管理端也成立。数据来自 <code>data/seaside.db</code>，只读。</p>
+        </section>
 
-      <!-- 发消息 -->
-      <section class="page" data-page="send">
-        <div class="card narrow">
-          <div class="card-head"><h2>发一条消息</h2><span class="pill warn" id="sendGate">写操作关闭</span></div>
-          <p class="muted">只能发给合法 OpenID，不能填 QQ 号或群号；被动回复必须由真实事件触发，这里只能发主动消息。</p>
-          <form id="sendForm" class="form">
-            <div class="seg" id="sendKind">
-              <button type="button" data-k="c2c" class="on">单聊</button>
-              <button type="button" data-k="group">群聊</button>
-            </div>
-            <label class="field"><span>目标 OpenID</span>
-              <input id="sendTarget" class="input" placeholder="32 位 OpenID" required>
-            </label>
-            <label class="field"><span>内容</span>
-              <textarea id="sendText" class="input" rows="4" maxlength="800"
-                        placeholder="≤ 800 字" required></textarea>
-            </label>
-            <div class="row2">
-              <label class="field"><span>模式</span>
-                <select id="sendMode" class="input">
-                  <option value="active">active（主动）</option>
-                  <option value="wakeup">wakeup（单聊唤醒）</option>
-                </select>
-              </label>
-              <label class="field"><span>原因（写审计）</span>
-                <input id="sendReason" class="input" placeholder="例如：通知维护" required>
-              </label>
-            </div>
-            <div class="row-end">
-              <button type="button" class="btn ghost" id="sendDry">预检</button>
-              <button type="submit" class="btn primary" id="sendGo">发送</button>
-            </div>
-            <div id="sendOut" class="out"></div>
-          </form>
-        </div>
-      </section>
-
-      <!-- 审计 -->
-      <section class="page" data-page="audit">
-        <div class="card">
-          <div class="card-head"><h2>审计日志</h2><span class="hint">写操作都会留痕</span></div>
-          <div id="auditTable" class="table"></div>
-        </div>
-      </section>
-
-      <!-- 配置 -->
-      <section class="page" data-page="config">
-        <div class="cols">
+        <!-- 实时 -->
+        <section class="tab-page" data-page="live">
           <div class="card">
-            <div class="card-head"><h2>运行配置</h2><span class="hint">只读</span></div>
-            <div id="cfgMain" class="kv"></div>
+            <div class="card-header">
+              <h3 class="card-title">实时流 <span id="sseState" class="badge bg-secondary-lt ms-2">连接中…</span></h3>
+              <div class="card-actions btn-list">
+                <button class="btn btn-sm" id="livePause">暂停</button>
+                <button class="btn btn-sm" id="liveClear">清空</button>
+              </div>
+            </div>
+            <div class="card-body">
+              <div class="btn-group mb-3" id="liveFilter">
+                <button class="btn btn-sm active" data-f="all">全部</button>
+                <button class="btn btn-sm" data-f="event">事件</button>
+                <button class="btn btn-sm" data-f="delivery">投递</button>
+                <button class="btn btn-sm" data-f="audit">审计</button>
+              </div>
+              <div id="liveLog" class="feed"></div>
+            </div>
           </div>
-          <div class="card">
-            <div class="card-head"><h2>限流与会话</h2></div>
-            <div id="cfgLimits" class="kv"></div>
-          </div>
-        </div>
-        <p class="muted note" id="cfgNote"></p>
-      </section>
+        </section>
 
-    </div><!-- /content -->
-  </main>
+        <!-- 事件 -->
+        <section class="tab-page" data-page="events">
+          <div class="card">
+            <div class="card-header">
+              <h3 class="card-title">最近事件</h3>
+              <div class="card-actions">
+                <input id="evType" class="form-control form-control-sm me-2" style="width:240px"
+                       placeholder="按类型过滤，如 GROUP_AT_MESSAGE_CREATE">
+                <button class="btn btn-sm" id="evReload">刷新</button>
+              </div>
+            </div>
+            <div class="table-responsive">
+              <table class="table table-vcenter card-table">
+                <thead><tr><th style="width:170px">时间</th><th style="width:180px">类型</th><th>用户 / 内容 / ID</th></tr></thead>
+                <tbody id="eventsTable"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- 投递 -->
+        <section class="tab-page" data-page="deliveries">
+          <div class="card">
+            <div class="card-header">
+              <h3 class="card-title">投递记录</h3>
+              <div class="card-actions">
+                <label class="form-check m-0"><input class="form-check-input" type="checkbox" id="dvUnknown">
+                  <span class="form-check-label">只看未知送达</span></label>
+              </div>
+            </div>
+            <div class="table-responsive">
+              <table class="table table-vcenter card-table">
+                <thead><tr><th style="width:170px">时间</th><th style="width:150px">结果</th><th>对象 / 内容</th></tr></thead>
+                <tbody id="deliveriesTable"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- 发消息 -->
+        <section class="tab-page" data-page="send">
+          <div class="card" style="max-width:660px">
+            <div class="card-header">
+              <h3 class="card-title">发一条消息</h3>
+              <div class="card-actions"><span id="sendGate" class="badge bg-secondary-lt">写操作关闭</span></div>
+            </div>
+            <div class="card-body">
+              <p class="text-secondary small">只能发给合法 OpenID，不能填 QQ 号或群号；被动回复必须由真实事件触发，这里只能发主动消息。</p>
+              <form id="sendForm">
+                <div class="btn-group mb-3" id="sendKind">
+                  <button type="button" class="btn btn-sm active" data-k="c2c">单聊</button>
+                  <button type="button" class="btn btn-sm" data-k="group">群聊</button>
+                </div>
+                <div class="mb-2"><label class="form-label">目标 OpenID</label>
+                  <input id="sendTarget" class="form-control" placeholder="32 位 OpenID" required></div>
+                <div class="mb-2"><label class="form-label">内容</label>
+                  <textarea id="sendText" class="form-control" rows="4" maxlength="800" placeholder="≤ 800 字" required></textarea></div>
+                <div class="row">
+                  <div class="col-md-5 mb-2"><label class="form-label">模式</label>
+                    <select id="sendMode" class="form-select">
+                      <option value="active">active（主动）</option>
+                      <option value="wakeup">wakeup（单聊唤醒）</option>
+                    </select></div>
+                  <div class="col-md-7 mb-2"><label class="form-label">原因（写审计）</label>
+                    <input id="sendReason" class="form-control" placeholder="例如：通知维护" required></div>
+                </div>
+                <div class="d-flex justify-content-between mt-2">
+                  <button type="button" class="btn" id="sendDry">预检</button>
+                  <button type="submit" class="btn btn-primary" id="sendGo">发送</button>
+                </div>
+                <div id="sendOut" class="out"></div>
+              </form>
+            </div>
+          </div>
+        </section>
+
+        <!-- 审计 -->
+        <section class="tab-page" data-page="audit">
+          <div class="card">
+            <div class="card-header"><h3 class="card-title">审计日志</h3>
+              <div class="card-actions text-secondary small">写操作都会留痕</div></div>
+            <div class="table-responsive">
+              <table class="table table-vcenter card-table">
+                <thead><tr><th style="width:170px">时间</th><th style="width:200px">动作</th><th>操作人 / 结果</th></tr></thead>
+                <tbody id="auditTable"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- 配置 -->
+        <section class="tab-page" data-page="config">
+          <div class="row row-cards">
+            <div class="col-lg-7"><div class="card">
+              <div class="card-header"><h3 class="card-title">运行配置</h3>
+                <div class="card-actions text-secondary small">只读</div></div>
+              <div class="card-body"><div id="cfgMain" class="kv"></div></div>
+            </div></div>
+            <div class="col-lg-5"><div class="card">
+              <div class="card-header"><h3 class="card-title">限流与会话</h3></div>
+              <div class="card-body"><div id="cfgLimits" class="kv"></div></div>
+            </div></div>
+          </div>
+          <p class="text-secondary small" id="cfgNote"></p>
+        </section>
+
+      </div>
+    </div>
+  </div>
 </div>
 
-<div id="toast" class="toast"></div>
+<div id="toast" class="toast-msg"></div>
+<div id="scrim" class="scrim"></div>
+<script src="/admin/vendor/tabler/tabler.min.js"></script>
 <script src="/admin/app.js"></script>
 </body>
 </html>
