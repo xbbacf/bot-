@@ -256,7 +256,8 @@ textarea.input{resize:vertical;min-height:100px;font-family:var(--mono);font-siz
 .trow .body{color:var(--ink-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .trow.click{cursor:pointer}
 .trow.click:hover{background:rgba(255,255,255,.06)}
-.trow .body .u{color:var(--ink-2)}
+.trow .body .u{color:var(--ink-2);border-bottom:1px dotted var(--line-2);cursor:pointer}
+.trow .body .u:hover{color:var(--accent-2)}
 .trow .body .brief{color:var(--ink-2)}
 .trow .body .ids{display:block;margin-top:3px;font-family:var(--mono);font-size:11px;color:var(--ink-3)}
 .trow .body pre{margin:8px 0 0;white-space:pre-wrap;font-size:11.5px;color:var(--ink-2);

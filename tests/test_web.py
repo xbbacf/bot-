@@ -141,7 +141,10 @@ class TestReadOnly(unittest.TestCase):
             "d": {"id": "MSG", "content": "x" * 300,
                   "author": {"user_openid": uid}},
         })
-        self.assertNotIn(uid, json.dumps(item))
+        # 列表默认打码；完整 ID 放在 user_full 里，只在管理端点开时展示
+        self.assertNotIn(uid, json.dumps(item["user"]))
+        self.assertEqual(item["user_full"], uid)
+        self.assertNotIn(uid, json.dumps(item["content"]))
         self.assertLessEqual(len(item["content"]), 81)
 
     def test_overview_and_screens(self):
@@ -239,6 +242,21 @@ class TestWriteGate(unittest.TestCase):
 
 
 class TestObservability(unittest.TestCase):
+    def test_reveal_full_id_only_on_request(self):
+        """默认列表打码，只有显式 reveal=1 才带完整 ID。"""
+        ctx, client, _ = build_app()
+        client.post("/admin/api/auth/login", json={"password": "pw-123"})
+        import asyncio
+        asyncio.run(ctx.on_event({
+            "id": "EVT-R", "op": 0, "s": 1, "t": "C2C_MESSAGE_CREATE",
+            "d": {"id": "MSG-R", "content": "hi",
+                  "author": {"user_openid": "U_REVEAL_FULL_ID"}},
+        }))
+        plain = json.dumps(client.get("/admin/api/events").json())
+        revealed = json.dumps(client.get("/admin/api/events?reveal=1").json())
+        self.assertNotIn("U_REVEAL_FULL_ID", plain)
+        self.assertIn("U_REVEAL_FULL_ID", revealed)
+
     def test_event_and_session_flow(self):
         ctx, client, _ = build_app(ADMIN_ALLOW_WRITE="true")
         client.post("/admin/api/auth/login", json={"password": "pw-123"})

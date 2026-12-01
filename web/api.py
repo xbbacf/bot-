@@ -32,6 +32,19 @@ log = logging.getLogger("admin")
 
 OPENID_RE = re.compile(r"^[A-Za-z0-9_\-]{8,128}$")
 
+_FULL_KEYS = ("user_full", "group_full", "target_full")
+
+
+def _reveal(request) -> bool:
+    """列表默认打码；管理端点开完整 ID 时才带 *_full 字段。"""
+    return (request.query_params.get("reveal") or "") in ("1", "true", "yes")
+
+
+def _strip_full(items: list[dict], reveal: bool) -> list[dict]:
+    if reveal:
+        return items
+    return [{k: v for k, v in it.items() if k not in _FULL_KEYS} for it in items]
+
 
 def _sea_state() -> dict:
     """海边的时空信息（节气/月相/海况/下一潮/雾夜），只读聚合。"""
@@ -103,12 +116,14 @@ def make_admin_router(ctx, auth: AdminAuth, screens: dict, routes: dict) -> APIR
     @r.get("/events")
     async def events(request: Request, limit: int = 50, type: str | None = None):
         auth.require(request)
-        return {"items": await cp.events(min(max(limit, 1), 200), type)}
+        items = await cp.events(min(max(limit, 1), 200), type)
+        return {"items": _strip_full(items, _reveal(request))}
 
     @r.get("/deliveries")
     async def deliveries(request: Request, limit: int = 50, unknown: bool = False):
         auth.require(request)
-        return {"items": await cp.deliveries(min(max(limit, 1), 200), unknown)}
+        items = await cp.deliveries(min(max(limit, 1), 200), unknown)
+        return {"items": _strip_full(items, _reveal(request))}
 
     @r.get("/audit")
     async def audit(request: Request, limit: int = 50):

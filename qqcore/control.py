@@ -63,7 +63,10 @@ def event_summary(payload: dict) -> dict:
         "type": payload.get("t") or "UNKNOWN",
         "op": payload.get("op"),
         "user": mask(uid),
+        # 完整 ID 只在管理端「点一下」时展示；列表默认仍打码
+        "user_full": uid or "",
         "group": mask(d.get("group_openid")),
+        "group_full": d.get("group_openid") or "",
         "msg_id": d.get("id") if payload.get("t", "").endswith("MESSAGE_CREATE") else None,
         "content": clip(d.get("content")),
         "interaction_type": d.get("type") if payload.get("t") == "INTERACTION_CREATE" else None,
@@ -126,7 +129,7 @@ class ControlPlane:
         item = {
             "ts": int(time.time()),
             "id": uuid.uuid4().hex[:12],
-            "kind": kind, "target": mask(target), "mode": mode,
+            "kind": kind, "target": mask(target), "target_full": target, "mode": mode,
             "ok": result.ok, "code": result.code,
             "retryable": result.retryable,
             "delivery_unknown": result.delivery_unknown,

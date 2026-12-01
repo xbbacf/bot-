@@ -203,10 +203,17 @@
   async function loadEvents() {
     const type = $("#evType").value.trim();
     try {
-      const r = await api("/events?limit=100" + (type ? "&type=" + encodeURIComponent(type) : ""));
+      const r = await api("/events?reveal=1&limit=100" + (type ? "&type=" + encodeURIComponent(type) : ""));
       $("#eventsTable").innerHTML = r.items.length
         ? r.items.map((x) => eventRow(x)).join("")
         : '<div class="empty">没有匹配的事件</div>';
+      $$("#eventsTable .u[data-full]").forEach((el) => {
+        el.addEventListener("click", (e) => {
+          e.stopPropagation();                     // 不要触发整行展开
+          const full = el.dataset.full;
+          el.textContent = el.textContent === full ? mask(full) : (full || "—");
+        });
+      });
       $$("#eventsTable .trow.click").forEach((row) => {
         row.addEventListener("click", () => {
           const pre = row.querySelector("pre");
@@ -229,7 +236,8 @@
       <span class="t">${hhmmss(x.ts)}</span>
       <span class="tag">${esc(x.type)}</span>
       <span class="body">
-        <span class="u">${esc(x.user || "—")}</span>
+        <span class="u" data-full="${esc(x.user_full || x.user || "")}"
+              title="点一下显示完整 ID">${esc(x.user || "—")}</span>
         ${brief ? '<span class="brief">· ' + esc(brief) + "</span>" : ""}
         ${ids ? '<span class="ids" title="点击展开完整字段">' + esc(ids) + "</span>" : ""}
       </span>
@@ -240,12 +248,15 @@
   async function loadDeliveries() {
     const unk = $("#dvUnknown").checked;
     try {
-      const r = await api("/deliveries?limit=100" + (unk ? "&unknown=true" : ""));
+      const r = await api("/deliveries?reveal=1&limit=100" + (unk ? "&unknown=true" : ""));
       $("#deliveriesTable").innerHTML = r.items.length
         ? r.items.map((d) => `<div class="trow">
             <span class="t">${hhmmss(d.ts)}</span>
             <span class="tag ${d.ok ? "" : "bad"}">${d.ok ? "ok" : "fail"}${d.code ? " · " + esc(d.code) : ""}</span>
-            <span class="body">${esc(d.kind)} ${esc(d.target || "")} ${esc(d.preview || d.reason || "")}</span>
+            <span class="body">${esc(d.kind)}
+              <span class="u" data-full="${esc(d.target_full || d.target || "")}"
+                    title="点一下显示完整 ID">${esc(d.target || "")}</span>
+              ${esc(d.preview || d.reason || "")}</span>
           </div>`).join("")
         : '<div class="empty">还没有投递记录</div>';
     } catch (e) { toast(e.message, true); }
