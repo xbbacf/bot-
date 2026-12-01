@@ -122,6 +122,11 @@
     e.preventDefault();
     document.body.classList.contains("nav-open") ? closeSide() : openSide();
   });
+  // 手机顶栏汉堡：抽屉本身在屏幕外，没有它手机上打不开菜单
+  $("#burgerM").addEventListener("click", (e) => {
+    e.preventDefault();
+    document.body.classList.contains("nav-open") ? closeSide() : openSide();
+  });
   $("#scrim").addEventListener("click", closeSide);
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeSide(); });
 
@@ -137,12 +142,27 @@
     });
     closeSide();
     stopOverviewTimer();
-    if (page === "overview") ovTimer = setInterval(loadOverview, 30000);
-    ({
+    clearPageErr();
+    if (page === "overview") ovTimer = setInterval(() => loadOverview(true), 30000);
+    const loader = ({
       overview: loadOverview, seaside: loadSeaside, live: () => {},
       events: loadEvents, deliveries: loadDeliveries, send: prepareSend,
       audit: loadAudit, config: loadConfig,
-    }[page] || (() => {}))();
+    }[page] || (() => {}));
+    // 页面数据加载失败时给出可见提示，避免出现一片空白
+    try { Promise.resolve(loader()).catch((err) => showPageErr(err)); }
+    catch (err) { showPageErr(err); }
+  }
+  function showPageErr(err) {
+    const el = $("#pageErr");
+    if (!el) return;
+    el.textContent = "这一页的数据没取回来：" + (err && err.message ? err.message : err) +
+      "　（可能是登录过期或服务端异常，刷新或重新登录）";
+    el.classList.remove("d-none");
+  }
+  function clearPageErr() {
+    const el = $("#pageErr");
+    if (el) { el.classList.add("d-none"); el.textContent = ""; }
   }
   window.addEventListener("hashchange", route);
   $$("#nav a").forEach((a) => a.addEventListener("click", closeSide));
@@ -150,7 +170,7 @@
   // ---------- 小组件 ----------
   const TONE = { good: "text-green", warn: "text-yellow", bad: "text-red", accent: "text-blue" };
   function metric(k, v, c, tone = "") {
-    return `<div class="col-sm-6 col-xl-3">
+    return `<div class="col-6 col-xl-3">
       <div class="card"><div class="card-body">
         <div class="text-secondary mb-1">${esc(k)}</div>
         <div class="h1 mb-0 ${TONE[tone] || ""}">${esc(v)}</div>

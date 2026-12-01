@@ -74,6 +74,8 @@
   <div class="page-wrapper">
     <header class="navbar navbar-expand-md d-print-none">
       <div class="container-xl d-flex align-items-center gap-2">
+        <button class="btn btn-icon btn-ghost-secondary d-lg-none me-1" id="burgerM"
+                aria-label="打开菜单" title="菜单">☰</button>
         <div class="page-pretitle d-none d-md-block">QQ 机器人 · 海边</div>
         <div class="ms-auto d-flex align-items-center gap-2 flex-wrap justify-content-end" id="chips"></div>
         <button class="btn btn-icon btn-ghost-secondary" id="mode" title="明暗切换">◐</button>
@@ -90,6 +92,7 @@
 
     <div class="page-body">
       <div class="container-xl">
+        <div id="pageErr" class="alert alert-danger d-none mb-3"></div>
 
         <!-- 概览 -->
         <section class="tab-page" data-page="overview">

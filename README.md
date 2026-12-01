@@ -372,15 +372,16 @@ python3 tools/build_images.py <原图目录> static/seaside
 
 `https://你的域名/admin/`，密码登录（`ADMIN_PASSWORD`）。默认只读，需要网页发消息时再开 `ADMIN_ALLOW_WRITE=true`。
 
-**界面**（2026-12 第四版）：**直接使用开源后台框架 Tabler**（Bootstrap 5 系，MIT），不再手写视觉 ——
+**界面**（2026-12-01 最终版）：**直接套用开源后台框架 Soybean Admin**（Vue 3 + Vite + Naive UI，MIT）——
 
-- 框架文件本地托管：`web/static/vendor/tabler/`（CSS 548 KB + JS 137 KB），管理端不引任何 CDN
-- 侧栏（`navbar-vertical`）+ 顶栏 + 页面标题 + 卡片/表格全部用 Tabler 组件类，登录页也是 Tabler 卡片
-- 浅色 / 深色两套（顶栏 ◐ 切换，记住选择）；强调色用框架默认蓝
-- 移动端侧栏滑出抽屉 + 遮罩，表格横向滚动
-- 我们只补了少量自有样式（`style.css`）：流量柱、横向条形、可点开的 ID、轻提示
+- 仓库里不放整个上游框架，只放改动文件与构建脚本：`web/admin-spa/`（`build.sh` + `setup.mjs` + `overlay/`）
+- 构建时克隆官方仓库、覆盖我们的文件、改 `.env`（基路径 `/admin/`、hash 路由）、再 `pnpm build`
+- 产物放 `web/spa/`，`main.py` 优先挂它，没有就退回旧的纯静态控制台（`web/static/`）
+- 登录页改成一个密码框；登录态仍是同源 cookie，没有用户名和 token
+- 菜单是我们自己的 8 页，图标和顺序在 `overlay/build/plugins/router.ts` 里配
+- 侧栏可折叠、标签页、明暗切换、移动端抽屉都由框架自带
 
-许可说明见 `web/static/vendor/tabler/NOTICE.md`。
+许可与构建说明见 `web/admin-spa/README.md`；旧的 Tabler 版源码留在 `web/static/` 作参考。
 
 **首页监控**（照 SRE 的 RED/Golden Signals 来排，不用堆指标）：
 
@@ -518,3 +519,4 @@ systemctl status caddy redis      # 反代 / 状态层
 | 2026-12-01 | 控制台优化：手机端关闭流光与光斑动画、模糊半径下调；侧栏点导航/点遮罩/Esc 都能收起；事件页显示 event_id 与 msg_id；海边数据页新增海况·时空卡片 |
 | 2026-12-01 | 事件/投递里的完整 OpenID 改为「存储完整、默认打码、点一下显示」；接口只有带 `reveal=1` 才返回完整 ID |
 | 2026-12-01 | 控制台二次重排：侧栏收成 84px 图标窄栏；首页加延迟 P50/P95、30 分钟流量、错误率、功能使用 Top，30 秒自动刷新 |
+| 2026-12-01 | 控制台整体换成开源框架 **Soybean Admin**：8 个页面全部搬过去，登录改为单密码；源码以 overlay + 构建脚本形式入库（`web/admin-spa/`） |

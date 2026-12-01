@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import unittest
 
 import httpx
@@ -111,6 +112,17 @@ class TestMountAndAuth(unittest.TestCase):
         ctx, client, _ = build_app()
         r = client.get("/admin/")
         self.assertEqual(r.status_code, 200)
+
+        if "/admin/assets/" in r.text:
+            # Soybean Admin 构建产物：入口 HTML + hash 路由的打包资源
+            self.assertIn("海边", r.text)
+            js_path = re.search(r'src="(/admin/assets/[^"]+\.js)"', r.text)
+            self.assertIsNotNone(js_path, "入口 HTML 里找不到打包后的 js")
+            js = client.get(js_path.group(1))
+            self.assertEqual(js.status_code, 200)
+            return
+
+        # 兜底：旧的纯静态控制台
         self.assertIn("QQ Bot", r.text)
         css = client.get("/admin/style.css")
         self.assertEqual(css.status_code, 200)

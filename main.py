@@ -33,7 +33,10 @@ from seaside import Seaside
 from web.api import make_admin_router
 from web.auth import AdminAuth
 
-STATIC_DIR = Path(__file__).resolve().parent / "web" / "static"
+_WEB_DIR = Path(__file__).resolve().parent / "web"
+# 前端是构建产物：优先用 Soybean Admin 的 web/spa，没有就用旧的静态页兜底
+SPA_DIR = _WEB_DIR / "spa"
+STATIC_DIR = SPA_DIR if (SPA_DIR / "index.html").is_file() else _WEB_DIR / "static"
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s | %(message)s")
 log = logging.getLogger("demo")
