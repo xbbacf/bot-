@@ -1,206 +1,385 @@
-/* QQ Bot 控制台：原生 fetch + SSE，无构建链 */
-const $ = s => document.querySelector(s);
-const esc = s => String(s ?? '').replace(/[&<>"']/g, c =>
-  ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const ts = t => t ? new Date(t * 1000).toLocaleTimeString('zh-CN', {hour12:false}) : '-';
-let me = null, es = null;
+/* 海边控制台 · 前端
+   纯原生 JS，无外部依赖（服务器只放行 /admin，不引 CDN）。 */
+(() => {
+  "use strict";
 
-function toast(msg) {
-  const el = $('#toast'); el.textContent = msg; el.classList.add('show');
-  clearTimeout(el._t); el._t = setTimeout(() => el.classList.remove('show'), 2600);
-}
-async function api(path, opt = {}) {
-  const o = {credentials:'same-origin', ...opt};
-  o.headers = {'Content-Type':'application/json', ...(opt.headers || {})};
-  if (o.body && typeof o.body !== 'string') o.body = JSON.stringify(o.body);
-  const r = await fetch('/admin/api' + path, o);
-  let d; try { d = await r.json(); } catch { d = {error:'非 JSON 响应'}; }
-  if (!r.ok) throw new Error(d.detail || d.error || ('HTTP ' + r.status));
-  return d;
-}
-const WRITE = () => ({'X-Requested-With':'XMLHttpRequest'});
+  const $ = (s, r = document) => r.querySelector(s);
+  const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+  const TITLES = {
+    overview: "概览", seaside: "海边数据", live: "实时流", events: "事件",
+    deliveries: "投递", send: "发消息", audit: "审计", config: "配置",
+  };
+  const state = {
+    page: "overview", me: null, overview: null, config: null,
+    livePaused: false, liveFilter: "all", liveCount: 0, es: null,
+    sendKind: "c2c",
+  };
 
-function table(el, cols, rows, empty = '暂无数据') {
-  if (!rows || !rows.length) { el.innerHTML = `<div class="empty">${empty}</div>`; return; }
-  el.innerHTML = '<table><thead><tr>' + cols.map(c => `<th>${esc(c[0])}</th>`).join('') +
-    '</tr></thead><tbody>' + rows.map(row => '<tr>' +
-      cols.map(c => `<td class="${c[2] || ''}">${c[1](row)}</td>`).join('') + '</tr>').join('') +
-    '</tbody></table>';
-}
+  // ---------- 基础 ----------
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) =>
+    ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const num = (n) => (n ?? 0).toLocaleString("zh-CN");
+  const hhmmss = (ts) => {
+    if (!ts) return "--:--:--";
+    const d = new Date(ts * 1000);
+    return d.toTimeString().slice(0, 8);
+  };
 
-function badges() {
-  const b = [];
-  b.push(`<span class="pill ${me?.redis ? 'on' : 'off'}">Redis ${me?.redis ? '已启用' : '未启用'}</span>`);
-  b.push(`<span class="pill ${me?.write_enabled ? 'on' : 'off'}">${me?.write_enabled ? '可写' : '只读'}</span>`);
-  b.push('<span class="pill">Webhook</span>');
-  $('#badges').innerHTML = b.join('');
-}
-function showMain(on) {
-  $('#main').classList.toggle('hidden', !on);
-  $('#login').classList.toggle('hidden', on);
-  $('#logout').classList.toggle('hidden', !on);
-}
+  let toastTimer = null;
+  function toast(msg, bad = false) {
+    const el = $("#toast");
+    el.textContent = msg;
+    el.className = "toast show" + (bad ? " bad" : "");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { el.className = "toast"; }, 2600);
+  }
 
-async function boot() {
-  try { me = await api('/auth/me'); } catch { me = {authenticated:false}; }
-  badges();
-  if (!me.authenticated) { showMain(false); return; }
-  showMain(true);
-  await Promise.all([loadOverview(), loadEvents(), loadDeliveries(), loadSessions(),
-                     loadAudit(), loadConfig()]);
-  startSSE();
-}
-
-async function loadOverview() {
-  try {
-    const d = await api('/overview'), t = d.totals;
-    const cards = [
-      ['事件总数', t.events], ['投递成功', t.deliveries_ok],
-      ['投递失败', t.deliveries_fail], ['状态未知', t.delivery_unknown],
-      ['活跃会话', d.session_count], ['网站写操作', t.admin_writes],
-    ];
-    $('#stats').innerHTML = cards.map(([l,n]) =>
-      `<div class="stat"><div class="n">${n ?? 0}</div><div class="l">${esc(l)}</div></div>`).join('')
-      + `<div class="stat"><div class="n" style="font-size:14px">${d.sandbox ? '沙箱' : '正式'}</div>
-         <div class="l">${esc(d.webhook_path)} · ACK ${d.background_ack ? '后台' : '同步'}</div></div>`;
-    const kv = o => Object.entries(o || {}).length
-      ? Object.entries(o).map(([k,v]) => `<div><span>${esc(k)}</span><span>${v}</span></div>`).join('')
-      : '<div class="empty">暂无</div>';
-    $('#byType').innerHTML = kv(d.by_type); $('#byErr').innerHTML = kv(d.by_error);
-  } catch(e) { toast('概览加载失败：' + e.message); }
-}
-
-async function loadEvents() {
-  const type = $('#evType').value.trim();
-  try {
-    const d = await api('/events?limit=60' + (type ? '&type=' + encodeURIComponent(type) : ''));
-    table($('#eventsTable'), [
-      ['时间', r => ts(r.ts)], ['类型', r => `<span class="tag">${esc(r.type)}</span>`],
-      ['用户', r => esc(r.user || '-')], ['群', r => esc(r.group || '-')],
-      ['内容', r => esc(r.content || '-'), 'wrap'],
-      ['按钮', r => esc(r.button_data || '-'), 'wrap'],
-    ], d.items);
-  } catch(e) { toast(e.message); }
-}
-
-async function loadDeliveries() {
-  const u = $('#onlyUnknown').checked ? '&unknown=true' : '';
-  try {
-    const d = await api('/deliveries?limit=60' + u);
-    table($('#deliveriesTable'), [
-      ['时间', r => ts(r.ts)], ['场景', r => esc(r.kind)], ['目标', r => esc(r.target)],
-      ['模式', r => esc(r.mode)],
-      ['结果', r => `<span class="tag ${r.ok?'ok':(r.delivery_unknown?'warn':'bad')}">${
-        r.ok ? '成功' : (r.delivery_unknown ? '未知' : '失败')}</span>`],
-      ['code', r => esc(r.code ?? '-')], ['原因', r => esc(r.reason || r.preview || '-'), 'wrap'],
-    ], d.items);
-  } catch(e) { toast(e.message); }
-}
-
-async function loadSessions() {
-  try {
-    const d = await api('/sessions?limit=60');
-    table($('#sessionsTable'), [
-      ['会话', r => esc(r.key)], ['屏', r => esc(r.screen)], ['状态', r => esc(r.state)],
-      ['版本', r => r.version], ['TTL', r => (r.ttl ?? 0) + 's'],
-      ['操作', r => `<button class="ghost" data-ref="${esc(r.ref)}" style="padding:3px 9px">清空</button>`],
-    ], d.items);
-    $('#sessionsTable').querySelectorAll('[data-ref]').forEach(btn => {
-      btn.onclick = async () => {
-        if (!confirm('确认清空该会话状态？用户下次触发会回到主菜单。')) return;
-        try {
-          const r = await api('/sessions/' + btn.dataset.ref, {method:'DELETE', headers:WRITE()});
-          toast(r.ok ? '已清空' : '会话已不存在');
-          loadSessions(); loadOverview();
-        } catch(e) { toast('清空失败：' + e.message); }
-      };
+  async function api(path, opts = {}) {
+    const r = await fetch("/admin/api" + path, {
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      ...opts,
     });
-  } catch(e) { toast(e.message); }
-}
+    if (r.status === 401) { showLogin(); throw new Error("未登录"); }
+    let body = {};
+    try { body = await r.json(); } catch { /* 空响应 */ }
+    if (!r.ok) throw new Error(body.detail || ("HTTP " + r.status));
+    return body;
+  }
 
-async function loadAudit() {
-  try {
-    const d = await api('/audit?limit=60');
-    table($('#auditTable'), [
-      ['时间', r => ts(r.ts)], ['操作者', r => esc(r.actor)], ['动作', r => esc(r.action)],
-      ['参数', r => esc(JSON.stringify(r.params)), 'wrap'],
-      ['结果', r => `<span class="tag ${r.ok?'ok':'bad'}">${esc(r.result)}</span>`, 'wrap'],
-    ], d.items);
-  } catch(e) { toast(e.message); }
-}
+  // ---------- 登录 ----------
+  function showLogin() {
+    $("#app").classList.add("hidden");
+    $("#login").classList.remove("hidden");
+    if (state.es) { state.es.close(); state.es = null; }
+    setTimeout(() => $("#password").focus(), 50);
+  }
+  function showApp(me) {
+    state.me = me;
+    $("#login").classList.add("hidden");
+    $("#app").classList.remove("hidden");
+    $("#who").textContent = me.actor ? "已登录 · " + me.actor : "已登录";
+    renderChips();
+    route();
+    connectStream();
+  }
 
-async function loadConfig() {
-  try {
-    $('#configBox').textContent = JSON.stringify(await api('/config'), null, 2);
-    $('#screensBox').textContent = JSON.stringify(await api('/screens'), null, 2);
-  } catch(e) { toast(e.message); }
-}
+  $("#loginForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    $("#loginErr").textContent = "";
+    try {
+      await api("/auth/login", {
+        method: "POST",
+        body: JSON.stringify({ password: $("#password").value }),
+      });
+      const me = await api("/auth/me");
+      $("#password").value = "";
+      showApp(me);
+      toast("登录成功");
+    } catch (err) {
+      $("#loginErr").textContent = err.message || "登录失败";
+    }
+  });
 
-function startSSE() {
-  if (es) es.close();
-  es = new EventSource('/admin/api/stream');
-  es.onopen = () => $('#sseState').textContent = '已连接';
-  es.onerror = () => $('#sseState').textContent = '重连中…';
-  es.onmessage = e => {
-    let m; try { m = JSON.parse(e.data); } catch { return; }
-    const box = $('#liveLog');
-    const line = document.createElement('div');
-    line.innerHTML = `<span class="t">${ts(Date.now()/1000)}</span>` +
-      `<span class="tag">${esc(m.kind)}</span> ` + esc(JSON.stringify(m.data));
-    box.prepend(line);
-    while (box.children.length > 200) box.lastChild.remove();
-    if (m.kind === 'delivery') { loadDeliveries(); loadOverview(); }
-    if (m.kind === 'audit') loadAudit();
-  };
-}
+  $("#logout").addEventListener("click", async () => {
+    try { await api("/auth/logout", { method: "POST" }); } catch { /* 忽略 */ }
+    showLogin();
+  });
 
-// ---------- 事件绑定 ----------
-$('#loginBtn').onclick = async () => {
-  $('#loginErr').textContent = '';
-  try {
-    await api('/auth/login', {method:'POST', body:{password:$('#password').value}});
-    $('#password').value = ''; await boot();
-  } catch(e) { $('#loginErr').textContent = e.message; }
-};
-$('#password').onkeydown = e => { if (e.key === 'Enter') $('#loginBtn').click(); };
-$('#logout').onclick = async () => {
-  await api('/auth/logout', {method:'POST'}); if (es) es.close(); es = null;
-  me = {authenticated:false}; showMain(false); toast('已登出');
-};
-$('#tabs').onclick = e => {
-  const b = e.target.closest('button[data-tab]'); if (!b) return;
-  document.querySelectorAll('#tabs button').forEach(x => x.classList.toggle('active', x === b));
-  document.querySelectorAll('.tab').forEach(x =>
-    x.classList.toggle('active', x.id === 'tab-' + b.dataset.tab));
-  const t = b.dataset.tab;
-  if (t === 'events') loadEvents();
-  if (t === 'deliveries') loadDeliveries();
-  if (t === 'sessions') loadSessions();
-  if (t === 'audit') loadAudit();
-  if (t === 'config') loadConfig();
-  if (t === 'overview') loadOverview();
-};
-$('#evReload').onclick = loadEvents;
-$('#evType').onkeydown = e => { if (e.key === 'Enter') loadEvents(); };
-$('#onlyUnknown').onchange = loadDeliveries;
-async function doSend(dry) {
-  const body = {
-    kind: $('#sKind').value, target: $('#sTarget').value.trim(),
-    mode: $('#sMode').value, text: $('#sText').value,
-    reason: $('#sReason').value.trim(), dry_run: dry,
-  };
-  $('#sResult').textContent = '请求中…';
-  try {
-    const r = await api('/messages', {method:'POST', headers:WRITE(), body});
-    $('#sResult').textContent = JSON.stringify(r, null, 2);
-    toast(dry ? '预演完成，未发送' : (r.ok ? '已提交发送' : '发送失败：' + (r.reason || r.code)));
-    if (!dry) { loadDeliveries(); loadAudit(); loadOverview(); }
-    else loadAudit();
-  } catch(e) { $('#sResult').textContent = '错误：' + e.message; toast(e.message); }
-}
-$('#sDry').onclick = () => doSend(true);
-$('#sSend').onclick = () => doSend(false);
+  // ---------- 顶栏状态 ----------
+  function renderChips() {
+    const me = state.me || {};
+    const chips = [];
+    chips.push(`<span class="pill ${me.redis ? "ok" : "warn"}">Redis ${me.redis ? "已连接" : "未启用"}</span>`);
+    chips.push(`<span class="pill ${me.write_enabled ? "warn" : ""}">写操作 ${me.write_enabled ? "开启" : "只读"}</span>`);
+    if (state.overview) {
+      chips.push(`<span class="pill ${state.overview.sandbox ? "warn" : "ok"}">${state.overview.sandbox ? "沙箱" : "正式"}</span>`);
+      chips.push('<span class="pill live">Webhook</span>');
+    }
+    $("#chips").innerHTML = chips.join("");
+  }
 
-// 定时刷新概览
-setInterval(() => { if (me?.authenticated) loadOverview(); }, 30000);
-boot();
+  // ---------- 路由 ----------
+  function route() {
+    const hash = (location.hash || "#overview").slice(1);
+    const page = TITLES[hash] ? hash : "overview";
+    state.page = page;
+    $("#pageTitle").textContent = TITLES[page];
+    $$(".page").forEach((p) => p.classList.toggle("on", p.dataset.page === page));
+    $$("#nav a").forEach((a) => a.classList.toggle("on", a.dataset.page === page));
+    $("#side").classList.remove("open");
+    ({
+      overview: loadOverview, seaside: loadSeaside, live: () => {},
+      events: loadEvents, deliveries: loadDeliveries, send: prepareSend,
+      audit: loadAudit, config: loadConfig,
+    }[page] || (() => {}))();
+  }
+  window.addEventListener("hashchange", route);
+  $("#burger").addEventListener("click", () => $("#side").classList.toggle("open"));
+
+  // ---------- 概览 ----------
+  async function loadOverview() {
+    try {
+      const [ov, ev] = await Promise.all([api("/overview"), api("/events?limit=8")]);
+      state.overview = ov;
+      const t = ov.totals || {};
+      $("#ovMetrics").innerHTML = [
+        metric("事件总数", num(t.events), "收到的平台回调", ""),
+        metric("投递成功", num(t.deliveries_ok), "消息已发出", "good"),
+        metric("投递失败", num(t.deliveries_fail), "接口返回失败", t.deliveries_fail ? "bad" : ""),
+        metric("未知送达", num(t.delivery_unknown), "超时等不确定", t.delivery_unknown ? "warn" : ""),
+        metric("管理端写操作", num(t.admin_writes), "审计留痕", ""),
+        metric("活跃会话", num(ov.session_count), "内存/Redis 状态机", ""),
+      ].join("");
+      bars($("#ovTypes"), ov.by_type, "还没有事件");
+      bars($("#ovErrors"), ov.by_error, "没有错误，很稳");
+      $("#ovHealth").innerHTML = kv([
+        ["运行模式", ov.mode],
+        ["Webhook 路径", ov.webhook_path],
+        ["后台 ACK", ov.background_ack ? "开启" : "关闭"],
+        ["Redis", ov.redis ? "已连接" : "未启用"],
+        ["沙箱", ov.sandbox ? "是" : "否"],
+        ["健康检查", ov.health && ov.health.ok ? "ok" : "异常"],
+      ]);
+      $("#ovRecent").innerHTML = ev.items.length
+        ? ev.items.map((x) => feedItem(x.ts, x.type || "EVENT", x.content || x.msg_id || "", "ev")).join("")
+        : '<div class="empty">还没有事件</div>';
+      renderChips();
+    } catch (e) { toast(e.message, true); }
+  }
+
+  // ---------- 海边数据 ----------
+  async function loadSeaside() {
+    try {
+      const s = await api("/seaside");
+      if (!s.ok) {
+        $("#seaMetrics").innerHTML = metric("海边数据库", "未就绪", s.reason || "", "warn");
+        $("#seaBottles").innerHTML = '<div class="empty">' + esc(s.reason || "读取失败") + "</div>";
+        $("#seaRel").innerHTML = "";
+        return;
+      }
+      $("#seaMetrics").innerHTML = [
+        metric("名片", num(s.accounts), "注册过的平台 ID", "accent"),
+        metric("瓶子", num(s.bottles.total), "投出去的全部", ""),
+        metric("活跃牵绊", num(s.bonds.active), "已成立", "good"),
+        metric("待回音", num(s.echoes_unread), "别人回了还没看", s.echoes_unread ? "warn" : ""),
+        metric("今天来过", num(s.active_today), "24 小时内有动作", ""),
+      ].join("");
+      bars($("#seaBottles"), {
+        "在海里": s.bottles.floating, "等潮": s.bottles.waiting,
+        "封着": s.bottles.sealed, "已海葬": s.bottles.buried,
+      }, "还没有瓶子");
+      $("#seaRel").innerHTML = kv([
+        ["牵绊 · 待同意", s.bonds.pending],
+        ["牵绊 · 解除中", s.bonds.dissolving],
+        ["墙上/祝愿", s.walls],
+        ["胶囊待开启", s.capsules_pending],
+        ["灯塔（今日）", s.lamps_today],
+        ["待领事件", s.inbox_pending],
+      ]);
+    } catch (e) { toast(e.message, true); }
+  }
+
+  // ---------- 事件 ----------
+  async function loadEvents() {
+    const type = $("#evType").value.trim();
+    try {
+      const r = await api("/events?limit=100" + (type ? "&type=" + encodeURIComponent(type) : ""));
+      $("#eventsTable").innerHTML = r.items.length
+        ? r.items.map((x) => eventRow(x)).join("")
+        : '<div class="empty">没有匹配的事件</div>';
+      $$("#eventsTable .trow.click").forEach((row) => {
+        row.addEventListener("click", () => {
+          const pre = row.querySelector("pre");
+          if (pre) { pre.remove(); return; }
+          const data = JSON.parse(row.dataset.json || "{}");
+          const el = document.createElement("pre");
+          el.textContent = JSON.stringify(data, null, 2);
+          row.querySelector(".body").appendChild(el);
+        });
+      });
+    } catch (e) { toast(e.message, true); }
+  }
+  function eventRow(x) {
+    const brief = [x.content, x.button_data, x.msg_id].filter(Boolean).join(" · ");
+    return `<div class="trow click" data-json='${esc(JSON.stringify(x))}'>
+      <span class="t">${hhmmss(x.ts)}</span>
+      <span class="tag">${esc(x.type)}</span>
+      <span class="body">${esc(mask(x.user) || "—")} ${brief ? "· " + esc(brief) : ""}</span>
+    </div>`;
+  }
+
+  // ---------- 投递 ----------
+  async function loadDeliveries() {
+    const unk = $("#dvUnknown").checked;
+    try {
+      const r = await api("/deliveries?limit=100" + (unk ? "&unknown=true" : ""));
+      $("#deliveriesTable").innerHTML = r.items.length
+        ? r.items.map((d) => `<div class="trow">
+            <span class="t">${hhmmss(d.ts)}</span>
+            <span class="tag ${d.ok ? "" : "bad"}">${d.ok ? "ok" : "fail"}${d.code ? " · " + esc(d.code) : ""}</span>
+            <span class="body">${esc(d.kind)} ${esc(d.target || "")} ${esc(d.preview || d.reason || "")}</span>
+          </div>`).join("")
+        : '<div class="empty">还没有投递记录</div>';
+    } catch (e) { toast(e.message, true); }
+  }
+  $("#dvUnknown").addEventListener("change", loadDeliveries);
+
+  // ---------- 审计 ----------
+  async function loadAudit() {
+    try {
+      const r = await api("/audit?limit=100");
+      $("#auditTable").innerHTML = r.items.length
+        ? r.items.map((a) => `<div class="trow">
+            <span class="t">${hhmmss(a.ts)}</span>
+            <span class="tag ${a.ok ? "" : "bad"}">${esc(a.action)}</span>
+            <span class="body">${esc(a.actor || "—")} · ${esc(a.result || "")}</span>
+          </div>`).join("")
+        : '<div class="empty">还没有审计记录</div>';
+    } catch (e) { toast(e.message, true); }
+  }
+
+  // ---------- 配置 ----------
+  async function loadConfig() {
+    try {
+      const c = await api("/config");
+      state.config = c;
+      $("#cfgMain").innerHTML = kv([
+        ["运行模式", c.mode],
+        ["沙箱", c.sandbox ? "是" : "否"],
+        ["API 地址", c.api_base],
+        ["Webhook 路径", c.webhook_path],
+        ["验签", c.verify_webhook ? "开启" : "关闭"],
+        ["后台 ACK", c.webhook_background ? "开启" : "关闭"],
+        ["签名容差", c.signature_tolerance + " 秒"],
+        ["Redis", c.redis_enabled ? "启用" : "未启用"],
+        ["写操作", c.write_enabled ? "开启" : "只读"],
+      ]);
+      const l = c.limits || {};
+      $("#cfgLimits").innerHTML = kv([
+        ["机器人全局 QPM", l.bot_qpm],
+        ["单目标 QPM", l.target_qpm],
+        ["单事件最大回复", l.max_reply_per_event],
+        ["会话 TTL", l.session_ttl + " 秒"],
+        ["日志条数", c.log_size],
+      ]);
+      $("#cfgNote").textContent = c.note || "";
+    } catch (e) { toast(e.message, true); }
+  }
+
+  // ---------- 发消息 ----------
+  function prepareSend() {
+    const w = !!(state.me && state.me.write_enabled);
+    $("#sendGate").textContent = w ? "写操作开启" : "写操作关闭（只读）";
+    $("#sendGate").className = "pill " + (w ? "warn" : "");
+    $("#sendGo").disabled = !w;
+    $("#sendDry").disabled = !w;
+  }
+  $$("#sendKind button").forEach((b) => b.addEventListener("click", () => {
+    state.sendKind = b.dataset.k;
+    $$("#sendKind button").forEach((x) => x.classList.toggle("on", x === b));
+    $("#sendMode").value = "active";
+  }));
+
+  async function doSend(dry) {
+    const payload = {
+      kind: state.sendKind,
+      target: $("#sendTarget").value.trim(),
+      text: $("#sendText").value,
+      mode: $("#sendMode").value,
+      reason: $("#sendReason").value.trim(),
+      dry_run: !!dry,
+    };
+    $("#sendOut").innerHTML = '<span class="muted">请求中…</span>';
+    try {
+      const r = await api("/messages", { method: "POST", body: JSON.stringify(payload) });
+      const ok = r.ok;
+      $("#sendOut").innerHTML = `<pre class="${ok ? "ok" : "bad"}">${esc(JSON.stringify(r, null, 2))}</pre>`;
+      toast(ok ? (dry ? "预检通过" : "已提交发送") : "发送失败", !ok);
+    } catch (e) {
+      $("#sendOut").innerHTML = `<pre class="bad">${esc(e.message)}</pre>`;
+      toast(e.message, true);
+    }
+  }
+  $("#sendForm").addEventListener("submit", (e) => { e.preventDefault(); doSend(false); });
+  $("#sendDry").addEventListener("click", () => doSend(true));
+
+  // ---------- 实时流 ----------
+  function connectStream() {
+    if (state.es) return;
+    const es = new EventSource("/admin/api/stream");
+    state.es = es;
+    const badge = $("#sseState");
+    es.onopen = () => { badge.textContent = "已连接"; badge.className = "pill ok"; };
+    es.onerror = () => { badge.textContent = "重连中…"; badge.className = "pill warn"; };
+    es.onmessage = (e) => {
+      let msg;
+      try { msg = JSON.parse(e.data); } catch { return; }
+      state.liveCount++;
+      const kind = msg.kind === "event" ? "ev" : msg.kind === "delivery" ? "dv" : "au";
+      if (state.livePaused) return;
+      pushLive(kind, msg.data);
+    };
+  }
+  function pushLive(kind, d) {
+    const filter = state.liveFilter;
+    if (filter !== "all" && filter !== { ev: "event", dv: "delivery", au: "audit" }[kind]) return;
+    const log = $("#liveLog");
+    let text = "";
+    if (kind === "ev") text = (d.type || "") + " " + (d.content || d.msg_id || "");
+    if (kind === "dv") text = `${d.ok ? "ok" : "fail"} ${d.kind || ""} ${d.preview || d.reason || ""}`;
+    if (kind === "au") text = `${d.action || ""} ${d.actor || ""} ${d.result || ""}`;
+    log.insertAdjacentHTML("afterbegin", feedItem(d.ts, { ev: d.type || "事件", dv: "投递", au: "审计" }[kind], text, kind));
+    while (log.children.length > 120) log.lastChild.remove();
+  }
+  $$("#liveFilter button").forEach((b) => b.addEventListener("click", () => {
+    state.liveFilter = b.dataset.f;
+    $$("#liveFilter button").forEach((x) => x.classList.toggle("on", x === b));
+    $("#liveLog").innerHTML = "";
+  }));
+  $("#livePause").addEventListener("click", () => {
+    state.livePaused = !state.livePaused;
+    $("#livePause").textContent = state.livePaused ? "继续" : "暂停";
+  });
+  $("#liveClear").addEventListener("click", () => { $("#liveLog").innerHTML = ""; });
+
+  // ---------- 小组件 ----------
+  function metric(k, v, c, tone = "") {
+    return `<div class="metric ${tone}"><div class="k">${esc(k)}</div><div class="v">${esc(v)}</div><div class="c">${esc(c || "")}</div></div>`;
+  }
+  function bars(el, obj, emptyText) {
+    const entries = Object.entries(obj || {}).filter(([, v]) => v != null);
+    if (!entries.length) { el.innerHTML = `<div class="empty">${esc(emptyText)}</div>`; return; }
+    const max = Math.max(1, ...entries.map(([, v]) => Number(v) || 0));
+    el.innerHTML = entries.map(([k, v]) => {
+      const n = Number(v) || 0;
+      return `<div class="bar"><span class="name" title="${esc(k)}">${esc(k)}</span>
+        <span class="track"><span class="fill" style="width:${Math.max(2, (n / max) * 100)}%"></span></span>
+        <span class="num">${num(n)}</span></div>`;
+    }).join("");
+  }
+  function kv(rows) {
+    return rows.map(([k, v]) => `<div class="row"><span class="k">${esc(k)}</span><span class="v">${esc(v ?? "—")}</span></div>`).join("");
+  }
+  function feedItem(ts, tag, body, cls) {
+    return `<div class="fitem ${cls}"><span class="t">${hhmmss(ts)}</span>
+      <span class="tag">${esc(tag)}</span><span class="b">${esc(body)}</span></div>`;
+  }
+  function mask(openid) {
+    if (!openid) return "";
+    const s = String(openid);
+    return s.length > 10 ? s.slice(0, 4) + "…" + s.slice(-4) : s;
+  }
+
+  // 事件页过滤
+  $("#evReload").addEventListener("click", loadEvents);
+  $("#evType").addEventListener("keydown", (e) => { if (e.key === "Enter") loadEvents(); });
+
+  // ---------- 启动 ----------
+  (async function boot() {
+    try {
+      const me = await api("/auth/me");
+      if (me.authenticated) showApp(me); else showLogin();
+    } catch { showLogin(); }
+  })();
+})();

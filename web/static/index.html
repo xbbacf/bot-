@@ -4,105 +4,208 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex,nofollow">
-<title>QQ Bot 控制台</title>
+<meta name="color-scheme" content="dark">
+<title>QQ Bot · 海边控制台</title>
 <link rel="stylesheet" href="/admin/style.css">
 </head>
 <body>
-<header>
-  <div class="brand"><span class="dot"></span> QQ Bot <small>控制台</small></div>
-  <div class="badges" id="badges"></div>
-  <button id="logout" class="ghost hidden">登出</button>
-</header>
 
-<section id="login" class="card login hidden">
-  <h2>登录控制端</h2>
-  <p class="muted">默认只读观测。写操作需在服务端开启 <code>ADMIN_ALLOW_WRITE</code>。</p>
-  <input id="password" type="password" placeholder="管理员密码" autocomplete="current-password">
-  <button id="loginBtn" class="primary">登录</button>
-  <p id="loginErr" class="err"></p>
+<!-- 登录 -->
+<section id="login" class="login hidden">
+  <form class="login-card" id="loginForm" autocomplete="on">
+    <div class="login-brand"><span class="wave">🌊</span></div>
+    <h1>海边 · 控制台</h1>
+    <p class="muted">登录后查看运行状态。默认只读，写操作需服务端开启 <code>ADMIN_ALLOW_WRITE</code>。</p>
+    <label class="field">
+      <span>管理员密码</span>
+      <input id="password" type="password" placeholder="••••••••" autocomplete="current-password" required>
+    </label>
+    <button class="btn primary wide" type="submit">登录</button>
+    <p id="loginErr" class="err"></p>
+  </form>
 </section>
 
-<main id="main" class="hidden">
-  <nav id="tabs">
-    <button data-tab="overview" class="active">概览</button>
-    <button data-tab="live">实时</button>
-    <button data-tab="events">事件</button>
-    <button data-tab="deliveries">投递</button>
-    <button data-tab="sessions">会话</button>
-    <button data-tab="send">发消息</button>
-    <button data-tab="audit">审计</button>
-    <button data-tab="config">配置</button>
-  </nav>
-
-  <section id="tab-overview" class="tab active">
-    <div class="grid" id="stats"></div>
-    <div class="two">
-      <div class="card"><h3>事件类型 Top</h3><div id="byType" class="kv"></div></div>
-      <div class="card"><h3>错误码 Top</h3><div id="byErr" class="kv"></div></div>
+<!-- 主界面 -->
+<div id="app" class="app hidden">
+  <aside id="side" class="side">
+    <div class="brand">
+      <span class="brand-mark">🌊</span>
+      <span class="brand-text">海边<small>控制台</small></span>
     </div>
-  </section>
-
-  <section id="tab-live" class="tab">
-    <div class="card">
-      <h3>实时事件流 <span id="sseState" class="pill">连接中…</span></h3>
-      <p class="muted">SSE 推送事件 / 投递 / 审计。多 worker 下需 Redis pub/sub。</p>
-      <div id="liveLog" class="log"></div>
+    <nav class="nav" id="nav">
+      <a href="#overview" data-page="overview"><i>◧</i>概览</a>
+      <a href="#seaside" data-page="seaside"><i>🐚</i>海边数据</a>
+      <a href="#live" data-page="live"><i>≈</i>实时流</a>
+      <a href="#events" data-page="events"><i>≡</i>事件</a>
+      <a href="#deliveries" data-page="deliveries"><i>➤</i>投递</a>
+      <a href="#send" data-page="send"><i>✉</i>发消息</a>
+      <a href="#audit" data-page="audit"><i>◎</i>审计</a>
+      <a href="#config" data-page="config"><i>⚙</i>配置</a>
+    </nav>
+    <div class="side-foot">
+      <div class="who" id="who">—</div>
+      <button id="logout" class="btn ghost small">登出</button>
     </div>
-  </section>
+  </aside>
 
-  <section id="tab-events" class="tab">
-    <div class="card"><h3>最近事件</h3>
-      <div class="toolbar">
-        <input id="evType" placeholder="按类型过滤，如 C2C_MESSAGE_CREATE">
-        <button id="evReload" class="ghost">刷新</button>
-      </div>
-      <div class="table" id="eventsTable"></div>
-    </div>
-  </section>
+  <main class="main">
+    <header class="topbar">
+      <button id="burger" class="btn ghost icon only-mobile" aria-label="菜单">☰</button>
+      <h1 id="pageTitle">概览</h1>
+      <div class="chips" id="chips"></div>
+    </header>
 
-  <section id="tab-deliveries" class="tab">
-    <div class="card"><h3>投递记录</h3>
-      <label class="check"><input type="checkbox" id="onlyUnknown"> 只看状态未知（需对账）</label>
-      <div class="table" id="deliveriesTable"></div>
-    </div>
-  </section>
+    <div class="content" id="content">
 
-  <section id="tab-sessions" class="tab">
-    <div class="card"><h3>会话状态</h3>
-      <p class="muted">OpenID 已掩码；清空操作使用不可逆 ref。</p>
-      <div class="table" id="sessionsTable"></div>
-    </div>
-  </section>
-
-  <section id="tab-send" class="tab">
-    <div class="card">
-      <h3>发送主动消息</h3>
-      <p class="warn">网站没有真实 <code>msg_id/event_id</code>，只能发 <b>active</b> 或 <b>wakeup</b>。
-      主动消息可能被用户关闭、被群主禁用、撞频控，接口只返回尝试结果，不承诺送达。</p>
-      <div class="form">
-        <label>场景<select id="sKind"><option value="c2c">单聊 c2c</option><option value="group">群聊 group</option></select></label>
-        <label>目标 OpenID<input id="sTarget" placeholder="user_openid / group_openid（非 QQ 号）"></label>
-        <label>模式<select id="sMode"><option value="active">active 主动</option><option value="wakeup">wakeup 召回（仅单聊）</option></select></label>
-        <label>内容<textarea id="sText" rows="3" maxlength="2000" placeholder="消息文本"></textarea></label>
-        <label>原因（必填，写入审计）<input id="sReason" placeholder="例如：补发 11-30 运维通知"></label>
-        <div class="actions">
-          <button id="sDry" class="ghost">仅预演</button>
-          <button id="sSend" class="primary">发送</button>
+      <!-- 概览 -->
+      <section class="page" data-page="overview">
+        <div class="metrics" id="ovMetrics"></div>
+        <div class="cols">
+          <div class="card">
+            <div class="card-head"><h2>事件类型 Top 10</h2><span class="hint">按累计次数</span></div>
+            <div id="ovTypes" class="bars"></div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h2>错误码 Top 10</h2><span class="hint">近期限</span></div>
+            <div id="ovErrors" class="bars"></div>
+          </div>
         </div>
-      </div>
-      <pre id="sResult" class="result"></pre>
-    </div>
-  </section>
+        <div class="cols">
+          <div class="card">
+            <div class="card-head"><h2>系统状态</h2></div>
+            <div id="ovHealth" class="kv"></div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h2>最近事件</h2><a class="link" href="#events">全部</a></div>
+            <div id="ovRecent" class="feed mini"></div>
+          </div>
+        </div>
+      </section>
 
-  <section id="tab-audit" class="tab">
-    <div class="card"><h3>网站操作审计</h3><div class="table" id="auditTable"></div></div>
-  </section>
+      <!-- 海边数据 -->
+      <section class="page" data-page="seaside">
+        <div class="metrics" id="seaMetrics"></div>
+        <div class="cols">
+          <div class="card">
+            <div class="card-head"><h2>漂流瓶</h2><span class="hint">按状态</span></div>
+            <div id="seaBottles" class="bars"></div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h2>关系与内容</h2></div>
+            <div id="seaRel" class="kv"></div>
+          </div>
+        </div>
+        <p class="muted note">只显示聚合数字，不展示任何一句话的内容 —— 海边的匿名承诺在管理端也成立。</p>
+      </section>
 
-  <section id="tab-config" class="tab">
-    <div class="card"><h3>运行配置（脱敏）</h3><pre id="configBox" class="result"></pre></div>
-    <div class="card"><h3>菜单定义</h3><pre id="screensBox" class="result"></pre></div>
-  </section>
-</main>
+      <!-- 实时 -->
+      <section class="page" data-page="live">
+        <div class="card">
+          <div class="card-head">
+            <h2>实时流 <span id="sseState" class="pill">连接中…</span></h2>
+            <div class="tools">
+              <button class="btn ghost small" id="livePause">暂停</button>
+              <button class="btn ghost small" id="liveClear">清空</button>
+            </div>
+          </div>
+          <div class="seg" id="liveFilter">
+            <button data-f="all" class="on">全部</button>
+            <button data-f="event">事件</button>
+            <button data-f="delivery">投递</button>
+            <button data-f="audit">审计</button>
+          </div>
+          <div id="liveLog" class="feed"></div>
+        </div>
+      </section>
+
+      <!-- 事件 -->
+      <section class="page" data-page="events">
+        <div class="card">
+          <div class="card-head">
+            <h2>最近事件</h2>
+            <div class="tools">
+              <input id="evType" class="input" placeholder="按类型过滤，如 GROUP_AT_MESSAGE_CREATE">
+              <button id="evReload" class="btn ghost small">刷新</button>
+            </div>
+          </div>
+          <div id="eventsTable" class="table"></div>
+        </div>
+      </section>
+
+      <!-- 投递 -->
+      <section class="page" data-page="deliveries">
+        <div class="card">
+          <div class="card-head">
+            <h2>投递记录</h2>
+            <label class="check"><input type="checkbox" id="dvUnknown"> 只看未知送达</label>
+          </div>
+          <div id="deliveriesTable" class="table"></div>
+        </div>
+      </section>
+
+      <!-- 发消息 -->
+      <section class="page" data-page="send">
+        <div class="card narrow">
+          <div class="card-head"><h2>发一条消息</h2><span class="pill warn" id="sendGate">写操作关闭</span></div>
+          <p class="muted">只能发给合法 OpenID，不能填 QQ 号或群号；被动回复必须由真实事件触发，这里只能发主动消息。</p>
+          <form id="sendForm" class="form">
+            <div class="seg" id="sendKind">
+              <button type="button" data-k="c2c" class="on">单聊</button>
+              <button type="button" data-k="group">群聊</button>
+            </div>
+            <label class="field"><span>目标 OpenID</span>
+              <input id="sendTarget" class="input" placeholder="32 位 OpenID" required>
+            </label>
+            <label class="field"><span>内容</span>
+              <textarea id="sendText" class="input" rows="4" maxlength="800"
+                        placeholder="≤ 800 字" required></textarea>
+            </label>
+            <div class="row2">
+              <label class="field"><span>模式</span>
+                <select id="sendMode" class="input">
+                  <option value="active">active（主动）</option>
+                  <option value="wakeup">wakeup（单聊唤醒）</option>
+                </select>
+              </label>
+              <label class="field"><span>原因（写审计）</span>
+                <input id="sendReason" class="input" placeholder="例如：通知维护" required>
+              </label>
+            </div>
+            <div class="row-end">
+              <button type="button" class="btn ghost" id="sendDry">预检</button>
+              <button type="submit" class="btn primary" id="sendGo">发送</button>
+            </div>
+            <div id="sendOut" class="out"></div>
+          </form>
+        </div>
+      </section>
+
+      <!-- 审计 -->
+      <section class="page" data-page="audit">
+        <div class="card">
+          <div class="card-head"><h2>审计日志</h2><span class="hint">写操作都会留痕</span></div>
+          <div id="auditTable" class="table"></div>
+        </div>
+      </section>
+
+      <!-- 配置 -->
+      <section class="page" data-page="config">
+        <div class="cols">
+          <div class="card">
+            <div class="card-head"><h2>运行配置</h2><span class="hint">只读</span></div>
+            <div id="cfgMain" class="kv"></div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h2>限流与会话</h2></div>
+            <div id="cfgLimits" class="kv"></div>
+          </div>
+        </div>
+        <p class="muted note" id="cfgNote"></p>
+      </section>
+
+    </div><!-- /content -->
+  </main>
+</div>
 
 <div id="toast" class="toast"></div>
 <script src="/admin/app.js"></script>

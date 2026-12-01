@@ -94,6 +94,19 @@ class TestMountAndAuth(unittest.TestCase):
         client.post("/admin/api/auth/logout")
         self.assertEqual(client.get("/admin/api/overview").status_code, 401)
 
+    def test_seaside_stats_endpoint(self):
+        """海边数据页只给聚合数字，接口必须 200 且不含任何一句话内容。"""
+        ctx, client, _ = build_app()
+        client.post("/admin/api/auth/login", json={"password": "pw-123"})
+        r = client.get("/admin/api/seaside")
+        self.assertEqual(r.status_code, 200)
+        data = r.json()
+        self.assertTrue(data.get("ok"), data)
+        for key in ("accounts", "bottles", "bonds", "walls", "echoes_unread"):
+            self.assertIn(key, data)
+        self.assertIn("floating", data["bottles"])
+        self.assertNotIn("content", json.dumps(data))
+
     def test_static_page(self):
         ctx, client, _ = build_app()
         r = client.get("/admin/")

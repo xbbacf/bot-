@@ -16,7 +16,9 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import re
+import time
 import uuid
 
 from fastapi import APIRouter, HTTPException, Request
@@ -25,6 +27,8 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from qqcore.control import clip, mask
 from qqcore.events import Inbound
 from .auth import AdminAuth, make_token
+
+log = logging.getLogger("admin")
 
 OPENID_RE = re.compile(r"^[A-Za-z0-9_\-]{8,128}$")
 MAX_TEXT = 2000
@@ -164,6 +168,52 @@ def make_admin_router(ctx, auth: AdminAuth, screens: dict, routes: dict) -> APIR
             "X-Accel-Buffering": "no",
             "Connection": "keep-alive",
         })
+
+    # ---------------- 海边数据（只读聚合，绝不返回内容）----------------
+    @r.get("/seaside")
+    async def seaside_stats(request: Request):
+        auth.require(request)
+        try:
+            db = await ctx.seaside.db()
+
+            async def count(sql: str, args: tuple = ()) -> int:
+                cur = await db.execute(sql, args)
+                row = await cur.fetchone()
+                return int(row[0] or 0) if row else 0
+
+            bottles = {
+                "total": await count("SELECT COUNT(*) FROM bottle"),
+                "floating": await count("SELECT COUNT(*) FROM bottle WHERE status='floating'"),
+                "waiting": await count("SELECT COUNT(*) FROM bottle WHERE status='waiting'"),
+                "sealed": await count("SELECT COUNT(*) FROM bottle WHERE status='sealed'"),
+                "buried": await count("SELECT COUNT(*) FROM bottle WHERE status='buried'"),
+            }
+            bonds = {
+                "active": await count("SELECT COUNT(*) FROM bond WHERE status='active'"),
+                "pending": await count("SELECT COUNT(*) FROM bond WHERE status='pending'"),
+                "dissolving": await count("SELECT COUNT(*) FROM bond WHERE status='dissolving'"),
+            }
+            now = time.time()
+            return {
+                "ok": True,
+                "accounts": await count("SELECT COUNT(*) FROM account"),
+                "active_today": await count(
+                    "SELECT COUNT(*) FROM account WHERE last_seen>?", (now - 86400,)),
+                "bottles": bottles,
+                "bonds": bonds,
+                "walls": await count("SELECT COUNT(*) FROM wall"),
+                "capsules_pending": await count(
+                    "SELECT COUNT(*) FROM capsule WHERE delivered=0"),
+                "echoes_unread": await count("SELECT COUNT(*) FROM echo WHERE read=0"),
+                "lamps_today": await count("SELECT COUNT(*) FROM lamp WHERE at>?",
+                                           (now - 86400,)),
+                "inbox_pending": await count(
+                    "SELECT COUNT(*) FROM inbox WHERE delivered=0"),
+                "note": "只给聚合数字，不下发任何一句话的内容",
+            }
+        except Exception as e:                      # noqa: BLE001
+            log.warning("海边数据读取失败：%s", e)
+            return {"ok": False, "reason": "海边数据库未就绪"}
 
     # ---------------- 写操作（默认关闭）----------------
     @r.post("/messages")
