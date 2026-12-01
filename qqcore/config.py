@@ -95,6 +95,10 @@ class Settings:
             admin_cookie_secure=os.getenv("ADMIN_COOKIE_SECURE", "true").lower() == "true",
             admin_session_ttl=int(os.getenv("ADMIN_SESSION_TTL", "43200")),
             admin_log_size=int(os.getenv("ADMIN_LOG_SIZE", "500")),
+            # 群成员事件（1<<24）是「内邀/需平台授权」的位：开着没授权会 4014 断连，
+            # 所以默认关；需要欢迎语/入群申请推送时再显式打开。
+            intents=((1 << 25) | (1 << 26)
+                     | ((1 << 24) if os.getenv("QQ_INTENT_GROUP_MEMBER", "false").lower() == "true" else 0)),
             host=os.getenv("HOST", "0.0.0.0"),
             port=int(os.getenv("PORT", "8080")),
         )

@@ -48,6 +48,10 @@ class Inbound:
     chat_type: int | None = None
     button_data: str | None = None
     seq: int | None = None
+    # 群内角色：member / admin / owner（消息事件里才有，互动事件没有）
+    user_role: str = "member"
+    # 群消息里 @ 到的人（含 member_role），给群管指令定位目标用
+    mentions: list = field(default_factory=list)
     raw: dict = field(default_factory=dict)
 
     @property
@@ -95,6 +99,8 @@ def normalize(payload: dict) -> Inbound | None:
             group_openid=d.get("group_openid"),
             msg_id=d.get("id"),
             content=d.get("content") or "",
+            user_role=(author.get("member_role") or "member") if kind == "group" else "member",
+            mentions=(d.get("mentions") or []) if kind == "group" else [],
         )
 
     if t == "INTERACTION_CREATE":
