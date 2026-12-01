@@ -449,7 +449,7 @@
   $("#evReload").addEventListener("click", loadEvents);
   $("#evType").addEventListener("keydown", (e) => { if (e.key === "Enter") loadEvents(); });
 
-  // ---------- 配色（液态玻璃三套：白 / 蓝 / 粉）----------
+  // ---------- 外观：明暗 + 强调色（白/蓝/粉）----------
   const THEMES = ["pearl", "blue", "pink"];
   function applyTheme(t) {
     if (!THEMES.includes(t)) t = "blue";
@@ -457,12 +457,27 @@
     try { localStorage.setItem("sea-theme", t); } catch { /* 隐私模式 */ }
     $$("#themes button").forEach((b) => b.classList.toggle("on", b.dataset.theme === t));
   }
+  function applyMode(m) {
+    const mode = m === "dark" ? "dark" : "light";
+    document.documentElement.dataset.mode = mode;
+    try { localStorage.setItem("sea-mode", mode); } catch { /* 隐私模式 */ }
+    $("#mode").textContent = mode === "dark" ? "☀" : "☾";
+    $("#mode").title = mode === "dark" ? "切到浅色" : "切到深色";
+  }
   $$("#themes button").forEach((b) =>
     b.addEventListener("click", () => applyTheme(b.dataset.theme)));
+  $("#mode").addEventListener("click", () =>
+    applyMode(document.documentElement.dataset.mode === "dark" ? "light" : "dark"));
 
   // ---------- 启动 ----------
   (async function boot() {
-    try { applyTheme(localStorage.getItem("sea-theme") || "blue"); } catch { applyTheme("blue"); }
+    try {
+      applyMode(localStorage.getItem("sea-mode") || "light");
+      applyTheme(localStorage.getItem("sea-theme") || "blue");
+    } catch {
+      applyMode("light");
+      applyTheme("blue");
+    }
     try {
       const me = await api("/auth/me");
       if (me.authenticated) showApp(me); else showLogin();

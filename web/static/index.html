@@ -6,16 +6,18 @@
 <meta name="robots" content="noindex,nofollow">
 <meta name="color-scheme" content="dark">
 <script>
-  try { document.documentElement.dataset.theme = localStorage.getItem("sea-theme") || "blue"; }
-  catch (e) { document.documentElement.dataset.theme = "blue"; }
+  try {
+    document.documentElement.dataset.theme = localStorage.getItem("sea-theme") || "blue";
+    document.documentElement.dataset.mode = localStorage.getItem("sea-mode") || "light";
+  } catch (e) {
+    document.documentElement.dataset.theme = "blue";
+    document.documentElement.dataset.mode = "light";
+  }
 </script>
 <title>QQ Bot · 海边控制台</title>
 <link rel="stylesheet" href="/admin/style.css">
 </head>
 <body>
-<div class="bg" aria-hidden="true">
-  <span class="blob b1"></span><span class="blob b2"></span><span class="blob b3"></span>
-</div>
 
 <!-- 登录 -->
 <section id="login" class="login hidden">
@@ -38,17 +40,17 @@
   <aside id="side" class="side">
     <div class="brand">
       <span class="brand-mark">🌊</span>
-      <span class="brand-text">海边</span>
+      <span class="brand-text">海边<small>控制台</small></span>
     </div>
     <nav class="nav" id="nav">
-      <a href="#overview" data-page="overview" title="概览"><i>◧</i><span>概览</span></a>
-      <a href="#seaside" data-page="seaside" title="海边数据"><i>🐚</i><span>海边</span></a>
-      <a href="#live" data-page="live" title="实时流"><i>≈</i><span>实时</span></a>
-      <a href="#events" data-page="events" title="事件"><i>≡</i><span>事件</span></a>
-      <a href="#deliveries" data-page="deliveries" title="投递"><i>➤</i><span>投递</span></a>
-      <a href="#send" data-page="send" title="发消息"><i>✉</i><span>发送</span></a>
-      <a href="#audit" data-page="audit" title="审计"><i>◎</i><span>审计</span></a>
-      <a href="#config" data-page="config" title="配置"><i>⚙</i><span>配置</span></a>
+      <a href="#overview" data-page="overview"><i>◧</i><span>概览</span></a>
+      <a href="#seaside" data-page="seaside"><i>🐚</i><span>海边数据</span></a>
+      <a href="#live" data-page="live"><i>≈</i><span>实时流</span></a>
+      <a href="#events" data-page="events"><i>≡</i><span>事件</span></a>
+      <a href="#deliveries" data-page="deliveries"><i>➤</i><span>投递</span></a>
+      <a href="#send" data-page="send"><i>✉</i><span>发消息</span></a>
+      <a href="#audit" data-page="audit"><i>◎</i><span>审计</span></a>
+      <a href="#config" data-page="config"><i>⚙</i><span>配置</span></a>
     </nav>
     <div class="side-foot">
       <div class="who" id="who">—</div>
@@ -61,11 +63,12 @@
       <button id="burger" class="btn ghost icon only-mobile" aria-label="菜单">☰</button>
       <h1 id="pageTitle">概览</h1>
       <div class="chips" id="chips"></div>
-      <div class="themes" id="themes" title="配色">
+      <div class="themes" id="themes" title="强调色">
         <button data-theme="pearl" aria-label="白">白</button>
         <button data-theme="blue" aria-label="蓝">蓝</button>
         <button data-theme="pink" aria-label="粉">粉</button>
       </div>
+      <button id="mode" class="btn ghost icon" title="明暗切换">◐</button>
     </header>
 
     <div class="content" id="content">
