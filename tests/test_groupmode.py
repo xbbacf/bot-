@@ -116,6 +116,22 @@ class TestModeCommands(ModeTestBase):
         self.assertTrue(any(c[0] == "buttons" for c in self.api.calls))
         self.assertEqual(await self.store.owner_of("g1"), "owner-openid")
 
+    async def test_card_uses_framework_responder_once(self):
+        """走框架发送时不能再走一遍兜底，否则同一 msg_id 会发两张卡（seq 撞号）。"""
+        calls = []
+
+        async def respond(**kw):
+            calls.append(kw)
+            return True
+
+        await self.gate.send_card("g1", respond=respond, msg_id="m1")
+        self.assertEqual(len(calls), 1)
+        self.assertIsInstance(calls[0]["markdown"], dict, "markdown 必须是 {content: ...}")
+        self.assertTrue(any(b["action"]["type"] == 1
+                            for row in calls[0]["keyboard"]["content"]["rows"]
+                            for b in row["buttons"]), "回调按钮 action.type 必须是 1")
+        self.assertFalse(any(c[0] == "buttons" for c in self.api.calls), "不应再走兜底发送")
+
     async def test_bot_added_sends_card_once(self):
         self.api.member_role = "member"
         await self.gate.on_bot_added("g1", "op-openid", "ev-1")

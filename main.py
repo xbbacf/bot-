@@ -187,18 +187,18 @@ class App:
 
         # ②.3 模式卡按钮：先验身份（群主/管理员）再落库
         if ev.kind == "interaction" and (ev.button_data or "").startswith("gm:"):
-            await self.mode_gate.handle_button(ev)
+            await self.mode_gate.handle_button(ev, self._seaside_responder(ev))
             return
 
         # ②.4 群主发 /模式：重发卡片
         if ev.kind == "group" and text0 in MODE_CMDS:
-            await self.mode_gate.request_card(ev)
+            await self.mode_gate.request_card(ev, self._seaside_responder(ev))
             return
 
         # ②.5 群里第一次交互：发一次模式卡，之后不再打扰
         if ev.kind == "group" and text0:
             try:
-                await self.mode_gate.maybe_first_card(ev)
+                await self.mode_gate.maybe_first_card(ev, self._seaside_responder(ev))
             except Exception:                     # noqa: BLE001
                 log.exception("首次模式卡发送失败")
 
@@ -304,10 +304,12 @@ class App:
     async def send(self, ev: Inbound, **kw):
         """统一发送入口：业务与网站都走这里，自动记投递日志。"""
         r = await self.sender.send(ev, **kw)
+        # markdown 既可能是 {"content": ...} 也可能直接是字符串，别在这里炸掉投递日志
+        md = kw.get("markdown")
+        preview = kw.get("text") or (md.get("content", "") if isinstance(md, dict) else (md or ""))
         await self.control.record_delivery(
             kind=ev.kind, target=ev.target or "", mode=kw.get("mode", "passive"),
-            result=r, text_preview=kw.get("text") or
-            (kw.get("markdown") or {}).get("content", ""),
+            result=r, text_preview=preview,
         )
         return r
 

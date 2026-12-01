@@ -152,16 +152,29 @@ class ModeGate:
     # ---------- 卡片 ----------
     def _keyboard(self) -> dict[str, Any]:
         from qqgroup_admin import Button, Keyboard
+        # action_type=1 才是「回调按钮」；2 是跳转链接，点下去只会被客户端当成文本
         kb = Keyboard()
         kb.row(
-            Button(MODE_LABELS["seaside"], "gm:seaside", button_id="gm_seaside"),
-            Button(MODE_LABELS["admin"], "gm:admin", button_id="gm_admin"),
+            Button(MODE_LABELS["seaside"], "gm:seaside", button_id="gm_seaside",
+                   action_type=1),
+            Button(MODE_LABELS["admin"], "gm:admin", button_id="gm_admin",
+                   action_type=1),
         )
-        kb.row(Button(MODE_LABELS["both"], "gm:both", button_id="gm_both"))
+        kb.row(Button(MODE_LABELS["both"], "gm:both", button_id="gm_both",
+                      action_type=1))
         return kb.build()
 
-    async def send_card(self, group_openid: str, *, msg_id: str | None = None,
+    async def send_card(self, group_openid: str, *,
+                        respond: Any | None = None,
+                        msg_id: str | None = None,
                         event_id: str | None = None) -> bool:
+        """优先走框架的 responder：msg_seq 由框架统一分配，避免同一 msg_id 撞号。"""
+        if respond is not None:
+            try:
+                if await respond(markdown={"content": CARD_TEXT}, keyboard=self._keyboard()):
+                    return True
+            except Exception as e:  # noqa: BLE001
+                log.warning("模式卡经框架发送失败: %r", e)
         try:
             await self.api.send_buttons(
                 group_openid, CARD_TEXT, self._keyboard(),
@@ -186,24 +199,29 @@ class ModeGate:
         await self.store.mark_card(group_openid)
         await self.send_card(group_openid, event_id=event_id or None)
 
-    async def maybe_first_card(self, ev: Any) -> None:
+    async def maybe_first_card(self, ev: Any, respond: Any | None = None) -> None:
         """首次交互发一次；已经设置过或发过就不再打扰。"""
         row = await self.store.get(ev.group_openid)
         if row and (row.get("mode") or row.get("card_sent")):
             return
+        # 触发首次交互的人如果是群主/管理员，直接记成已验证身份，
+        # 免得他点卡片时还要再查一次成员接口（那个接口可能是内邀能力）。
+        if getattr(ev, "user_role", "member") in ("owner", "admin"):
+            await self.store.remember_owner(ev.group_openid, ev.user_openid or "")
         await self.store.mark_card(ev.group_openid)
         await self.send_card(
-            ev.group_openid, msg_id=ev.msg_id or None,
+            ev.group_openid, respond=respond, msg_id=ev.msg_id or None,
             event_id=None if ev.msg_id else (ev.event_id or None))
 
-    async def request_card(self, ev: Any) -> None:
+    async def request_card(self, ev: Any, respond: Any | None = None) -> None:
         """群主发 /模式：重发卡片，并记住这个已验证的身份。"""
         role = getattr(ev, "user_role", "member")
         if role not in ("owner", "admin") and (ev.user_openid or "") not in self.extra_admins:
-            await self._reply(ev, "⛔ 只有群主 / 管理员能设置本群模式。")
+            await self._reply(ev, "⛔ 只有群主 / 管理员能设置本群模式。", respond)
             return
         await self.store.remember_owner(ev.group_openid, ev.user_openid or "")
-        await self.send_card(ev.group_openid, msg_id=ev.msg_id or None,
+        await self.send_card(ev.group_openid, respond=respond,
+                             msg_id=ev.msg_id or None,
                              event_id=None if ev.msg_id else (ev.event_id or None))
 
     # ---------- 身份验证 ----------
@@ -222,7 +240,7 @@ class ModeGate:
             return ""
 
     # ---------- 按钮回调 ----------
-    async def handle_button(self, ev: Any) -> bool:
+    async def handle_button(self, ev: Any, respond: Any | None = None) -> bool:
         data = ev.button_data or ""
         if not data.startswith("gm:"):
             return False
@@ -234,17 +252,23 @@ class ModeGate:
         if role not in ("owner", "admin"):
             await self._reply(
                 ev, "⛔ 只有群主 / 管理员能设置本群模式。\n"
-                    "请群主在群里发送 /模式 来设置。")
+                    "请群主在群里发送 /模式 来设置。", respond)
             return True
 
         await self.store.set_mode(ev.group_openid, mode, ev.user_openid or "")
         label = MODE_LABELS[mode]
         await self._reply(
             ev, f"✅ 已切换为「{label}」\n{MODE_DESCS[mode]}\n\n"
-                "要改随时发 /模式。")
+                "要改随时发 /模式。", respond)
         return True
 
-    async def _reply(self, ev: Any, text: str) -> None:
+    async def _reply(self, ev: Any, text: str, respond: Any | None = None) -> None:
+        if respond is not None:
+            try:
+                if await respond(text=text):
+                    return
+            except Exception as e:  # noqa: BLE001
+                log.warning("模式回复经框架失败: %r", e)
         try:
             if ev.event_id:
                 await self.api.reply_event(ev.group_openid, ev.event_id, text)
