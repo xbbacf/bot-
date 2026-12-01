@@ -38,21 +38,21 @@
   <aside id="side" class="side">
     <div class="brand">
       <span class="brand-mark">🌊</span>
-      <span class="brand-text">海边<small>控制台</small></span>
+      <span class="brand-text">海边</span>
     </div>
     <nav class="nav" id="nav">
-      <a href="#overview" data-page="overview"><i>◧</i>概览</a>
-      <a href="#seaside" data-page="seaside"><i>🐚</i>海边数据</a>
-      <a href="#live" data-page="live"><i>≈</i>实时流</a>
-      <a href="#events" data-page="events"><i>≡</i>事件</a>
-      <a href="#deliveries" data-page="deliveries"><i>➤</i>投递</a>
-      <a href="#send" data-page="send"><i>✉</i>发消息</a>
-      <a href="#audit" data-page="audit"><i>◎</i>审计</a>
-      <a href="#config" data-page="config"><i>⚙</i>配置</a>
+      <a href="#overview" data-page="overview" title="概览"><i>◧</i><span>概览</span></a>
+      <a href="#seaside" data-page="seaside" title="海边数据"><i>🐚</i><span>海边</span></a>
+      <a href="#live" data-page="live" title="实时流"><i>≈</i><span>实时</span></a>
+      <a href="#events" data-page="events" title="事件"><i>≡</i><span>事件</span></a>
+      <a href="#deliveries" data-page="deliveries" title="投递"><i>➤</i><span>投递</span></a>
+      <a href="#send" data-page="send" title="发消息"><i>✉</i><span>发送</span></a>
+      <a href="#audit" data-page="audit" title="审计"><i>◎</i><span>审计</span></a>
+      <a href="#config" data-page="config" title="配置"><i>⚙</i><span>配置</span></a>
     </nav>
     <div class="side-foot">
       <div class="who" id="who">—</div>
-      <button id="logout" class="btn ghost small">登出</button>
+      <button id="logout" class="btn ghost small icon" title="登出">⏻</button>
     </div>
   </aside>
 
@@ -73,14 +73,19 @@
       <!-- 概览 -->
       <section class="page" data-page="overview">
         <div class="metrics" id="ovMetrics"></div>
-        <div class="cols">
+        <div class="cols cols-3">
           <div class="card">
-            <div class="card-head"><h2>事件类型 Top 10</h2><span class="hint">按累计次数</span></div>
+            <div class="card-head"><h2>最近 30 分钟流量</h2><span class="hint" id="ovTrafficSum">—</span></div>
+            <div id="ovTraffic" class="spark"></div>
+            <div id="ovTrafficAxis" class="axis"></div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h2>事件类型 Top</h2></div>
             <div id="ovTypes" class="bars"></div>
           </div>
           <div class="card">
-            <div class="card-head"><h2>错误码 Top 10</h2><span class="hint">近期限</span></div>
-            <div id="ovErrors" class="bars"></div>
+            <div class="card-head"><h2>功能使用 Top</h2><span class="hint">近 200 条事件</span></div>
+            <div id="ovFeatures" class="bars"></div>
           </div>
         </div>
         <div class="cols">
@@ -89,9 +94,13 @@
             <div id="ovHealth" class="kv"></div>
           </div>
           <div class="card">
-            <div class="card-head"><h2>最近事件</h2><a class="link" href="#events">全部</a></div>
-            <div id="ovRecent" class="feed mini"></div>
+            <div class="card-head"><h2>错误码 Top</h2></div>
+            <div id="ovErrors" class="bars"></div>
           </div>
+        </div>
+        <div class="card">
+          <div class="card-head"><h2>最近事件</h2><a class="link" href="#events">全部</a></div>
+          <div id="ovRecent" class="feed mini"></div>
         </div>
       </section>
 

@@ -51,6 +51,52 @@ def session_ref(raw_key: str) -> str:
     return hashlib.sha256(raw_key.encode()).hexdigest()[:16]
 
 
+_LAT_BUCKETS = ((50, "50"), (100, "100"), (200, "200"), (500, "500"),
+                (1000, "1000"), (3000, "3000"))
+
+
+def _lat_bucket(ms: float) -> str:
+    for edge, name in _LAT_BUCKETS:
+        if ms <= edge:
+            return name
+    return "inf"
+
+
+def _percentiles(metrics: dict[str, int]) -> dict:
+    """从分桶计数估算 P50/P95/P99（取所在桶的上界，粗略但够看趋势）。"""
+    edges = [50, 100, 200, 500, 1000, 3000, None]
+    names = ["50", "100", "200", "500", "1000", "3000", "inf"]
+    counts = [metrics.get("lat:" + n, 0) for n in names]
+    total = sum(counts)
+    if not total:
+        return {"n": 0, "p50": None, "p95": None, "p99": None}
+    out = {"n": total}
+
+    def pick(q: float):
+        target = total * q
+        acc = 0
+        for i, c in enumerate(counts):
+            acc += c
+            if acc >= target:
+                return edges[i] if edges[i] is not None else 3000
+        return 3000
+
+    out["p50"] = pick(0.50)
+    out["p95"] = pick(0.95)
+    out["p99"] = pick(0.99)
+    return out
+
+
+def _traffic(metrics: dict[str, int], minutes: int) -> list[list[int]]:
+    """最近 N 分钟的每分钟事件数（缺的补 0），给首页画趋势。"""
+    now_min = int(time.time() // 60)
+    out = []
+    for i in range(minutes - 1, -1, -1):
+        m = now_min - i
+        out.append([m * 60, metrics.get(f"minute:{m}", 0)])
+    return out
+
+
 def event_summary(payload: dict) -> dict:
     """把平台 payload 压成网站可展示的脱敏摘要。"""
     d = payload.get("d") or {}
@@ -120,9 +166,14 @@ class ControlPlane:
         item = event_summary(payload)
         await self._push("events", item)
         await self._hincr("events")
+        await self._hincr(f"minute:{int(time.time() // 60)}")
         await self._hincr(f"type:{item['type']}")
         await self._fanout({"kind": "event", "data": item})
         return item
+
+    async def record_latency(self, ms: float) -> None:
+        """一次事件处理的耗时（毫秒），按桶计数供 P50/P95 估算。"""
+        await self._hincr(f"lat:{_lat_bucket(ms)}")
 
     async def record_delivery(self, *, kind: str, target: str, mode: str,
                               result, text_preview: str = "") -> dict:
@@ -188,6 +239,11 @@ class ControlPlane:
             "by_type": dict(sorted(by_type.items(), key=lambda x: -x[1])[:10]),
             "by_error": dict(sorted(by_err.items(), key=lambda x: -x[1])[:10]),
             "session_count": await self.session_count(),
+            "latency": _percentiles(m),
+            "traffic": _traffic(m, 30),
+            "error_rate": round(
+                m.get("deliveries_fail", 0) /
+                max(1, m.get("deliveries_ok", 0) + m.get("deliveries_fail", 0)) * 100, 2),
         }
 
     async def events(self, limit: int = 50, type_: str | None = None) -> list[dict]:

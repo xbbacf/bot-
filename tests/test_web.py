@@ -147,6 +147,28 @@ class TestReadOnly(unittest.TestCase):
         self.assertNotIn(uid, json.dumps(item["content"]))
         self.assertLessEqual(len(item["content"]), 81)
 
+    def test_monitoring_metrics(self):
+        """首页监控：延迟分位、每分钟流量、错误率、功能使用都要有。"""
+        ctx, client, _ = build_app()
+        client.post("/admin/api/auth/login", json={"password": "pw-123"})
+        import asyncio
+        asyncio.run(ctx.on_event({
+            "id": "EVT-M", "op": 0, "s": 1, "t": "C2C_MESSAGE_CREATE",
+            "d": {"id": "MSG-M", "content": "/我的",
+                  "author": {"user_openid": "U_MONITOR_VALUE"}},
+        }))
+        asyncio.run(ctx.control.record_latency(12))
+        asyncio.run(ctx.control.record_latency(640))
+        ov = client.get("/admin/api/overview").json()
+        lat = ov["latency"]
+        self.assertGreaterEqual(lat["n"], 2)
+        self.assertIsNotNone(lat["p50"])
+        self.assertGreaterEqual(lat["p95"], lat["p50"])
+        self.assertEqual(len(ov["traffic"]), 30)
+        self.assertIn("error_rate", ov)
+        f = client.get("/admin/api/features").json()
+        self.assertEqual(f["items"][0]["name"], "我的")
+
     def test_overview_and_screens(self):
         ctx, client, _ = build_app()
         client.post("/admin/api/auth/login", json={"password": "pw-123"})

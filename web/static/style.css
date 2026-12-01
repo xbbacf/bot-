@@ -116,30 +116,32 @@ code{font-family:var(--mono);color:var(--accent-2)}
 textarea.input{resize:vertical;min-height:100px;font-family:var(--mono);font-size:13px}
 
 /* ---------- 布局 ---------- */
-.app{display:grid;grid-template-columns:232px 1fr;min-height:100dvh}
+.app{display:grid;grid-template-columns:84px 1fr;min-height:100dvh}
 .side{
   position:sticky;top:0;height:100dvh;display:flex;flex-direction:column;
-  padding:18px 14px;border-radius:0 26px 26px 0;border-left:0;
+  padding:14px 8px;border-radius:0 22px 22px 0;border-left:0;
   background:linear-gradient(180deg,rgba(255,255,255,.10),rgba(255,255,255,.035));
 }
-.brand{display:flex;align-items:center;gap:10px;padding:6px 10px 20px}
+.brand{display:flex;flex-direction:column;align-items:center;gap:4px;padding:6px 0 16px}
+.brand-text{display:none}
 .brand-mark{font-size:23px;filter:drop-shadow(0 4px 14px var(--glow))}
 .brand-text{font-weight:600;letter-spacing:.5px}
 .brand-text small{display:block;font-weight:400;font-size:11px;color:var(--ink-3);letter-spacing:2px}
 .nav{display:flex;flex-direction:column;gap:3px}
 .nav a{
-  display:flex;align-items:center;gap:10px;padding:9px 11px;border-radius:13px;
-  color:var(--ink-2);font-size:13.5px;border:1px solid transparent;transition:.15s;
+  display:flex;flex-direction:column;align-items:center;gap:3px;padding:8px 4px;
+  border-radius:13px;color:var(--ink-2);font-size:10.5px;letter-spacing:.3px;
+  border:1px solid transparent;transition:.15s;text-align:center;
 }
-.nav a i{width:18px;text-align:center;font-style:normal;opacity:.8}
+.nav a i{font-size:16px;font-style:normal;opacity:.85;line-height:1.1}
 .nav a:hover{background:rgba(255,255,255,.07);color:var(--ink)}
 .nav a.on{
   color:#fff;border-color:var(--line);
   background:linear-gradient(120deg,color-mix(in srgb,var(--accent) 26%,transparent),rgba(255,255,255,.05));
   box-shadow:0 0 0 1px rgba(255,255,255,.06),0 8px 24px color-mix(in srgb,var(--accent) 18%,transparent);
 }
-.side-foot{margin-top:auto;padding:12px 6px 4px;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:8px}
-.who{font-size:12px;color:var(--ink-3);word-break:break-all}
+.side-foot{margin-top:auto;padding:10px 0 2px;border-top:1px solid var(--line);display:flex;flex-direction:column;align-items:center;gap:8px}
+.who{display:none}
 
 .main{min-width:0;display:flex;flex-direction:column}
 .topbar{
@@ -216,6 +218,17 @@ textarea.input{resize:vertical;min-height:100px;font-family:var(--mono);font-siz
 .kv .row:last-child{border-bottom:0}
 .kv .k{color:var(--ink-2);font-size:12.5px}
 .kv .v{font-family:var(--mono);font-size:12.5px;text-align:right;word-break:break-all}
+
+.spark{display:flex;align-items:flex-end;gap:3px;height:120px;padding-top:6px}
+.spark .bar{flex:1;display:block;position:static;height:auto;background:none}
+.spark .col{
+  width:100%;border-radius:4px 4px 2px 2px;min-height:3px;
+  background:linear-gradient(180deg,color-mix(in srgb,var(--accent) 90%,transparent),
+              color-mix(in srgb,var(--accent) 25%,transparent));
+  transition:height .3s;
+}
+.spark .col.zero{background:rgba(255,255,255,.1)}
+.spark .axis{display:flex;justify-content:space-between;font-size:10.5px;color:var(--ink-3);margin-top:4px}
 
 .bars{display:flex;flex-direction:column;gap:10px}
 .bar{display:grid;grid-template-columns:minmax(96px,42%) 1fr auto;gap:10px;align-items:center;font-size:12px}
@@ -313,12 +326,21 @@ textarea.input{resize:vertical;min-height:100px;font-family:var(--mono);font-siz
 
 /* ---------- 移动端 ---------- */
 .only-mobile{display:none}
+@media(min-width:881px){
+  .cols-3{grid-template-columns:1.15fr 1fr 1fr}
+}
 @media(max-width:880px){
   .app{grid-template-columns:1fr}
   .side{
     position:fixed;inset:0 auto 0 0;width:250px;z-index:50;transform:translateX(-104%);
-    transition:transform .24s ease;border-radius:0 24px 24px 0;
+    transition:transform .24s ease;border-radius:0 24px 24px 0;padding:18px 14px;
   }
+  .brand{flex-direction:row;justify-content:flex-start;gap:10px;padding:6px 10px 18px}
+  .brand-text{display:block}
+  .nav a{flex-direction:row;justify-content:flex-start;gap:10px;padding:9px 11px;font-size:13.5px;text-align:left}
+  .nav a i{font-size:14px}
+  .side-foot{align-items:stretch}
+  .who{display:block}
   .side.open{transform:none}
   .only-mobile{display:inline-flex}
   .content{padding:15px}

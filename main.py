@@ -11,6 +11,7 @@ import logging
 import os
 import re
 import sys
+import time
 from pathlib import Path
 
 from fastapi import FastAPI
@@ -107,6 +108,18 @@ class App:
 
     # ---------------- 业务层：唯一需要你改的地方 ----------------
     async def handler(self, ev: Inbound) -> None:
+        """统一入口：记录一次事件处理的耗时（首页的 P50/P95 用）。"""
+        started = time.perf_counter()
+        try:
+            await self._handle_event(ev)
+        finally:
+            try:
+                await self.control.record_latency(
+                    (time.perf_counter() - started) * 1000)
+            except Exception:                   # noqa: BLE001
+                log.exception("延迟统计失败")
+
+    async def _handle_event(self, ev: Inbound) -> None:
         # ① 互动 ACK 优先：3 秒超时，绝不 await 任何模型/DB 之后再 ACK
         await self.sender.ack_interaction(ev)
 

@@ -108,6 +108,8 @@
     $$(".page").forEach((p) => p.classList.toggle("on", p.dataset.page === page));
     $$("#nav a").forEach((a) => a.classList.toggle("on", a.dataset.page === page));
     closeSide();
+    stopOverviewTimer();
+    if (page === "overview") ovTimer = setInterval(loadOverview, 30000);
     ({
       overview: loadOverview, seaside: loadSeaside, live: () => {},
       events: loadEvents, deliveries: loadDeliveries, send: prepareSend,
@@ -130,20 +132,39 @@
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeSide(); });
 
   // ---------- 概览 ----------
+  let ovTimer = null;
+  function stopOverviewTimer() { if (ovTimer) { clearInterval(ovTimer); ovTimer = null; } }
+
   async function loadOverview() {
     try {
-      const [ov, ev] = await Promise.all([api("/overview"), api("/events?limit=8")]);
+      const [ov, ev, ft] = await Promise.all([
+        api("/overview"), api("/events?limit=8"), api("/features"),
+      ]);
       state.overview = ov;
-      const t = ov.totals || {};
+      const t = ov.totals || {}, lat = ov.latency || {}, tr = ov.traffic || [];
+      const sent = (t.deliveries_ok || 0) + (t.deliveries_fail || 0);
+      const rate = sent ? (t.deliveries_ok / sent) * 100 : 100;
+      const msgs = tr.reduce((a, [, n]) => a + n, 0);
+      const latTone = (v) => (v == null ? "" : v <= 200 ? "good" : v <= 800 ? "warn" : "bad");
+      const latTxt = (v) => (v == null ? "—" : v >= 3000 ? ">3s" : v + " ms");
+
       $("#ovMetrics").innerHTML = [
-        metric("事件总数", num(t.events), "收到的平台回调", ""),
-        metric("投递成功", num(t.deliveries_ok), "消息已发出", "good"),
-        metric("投递失败", num(t.deliveries_fail), "接口返回失败", t.deliveries_fail ? "bad" : ""),
-        metric("未知送达", num(t.delivery_unknown), "超时等不确定", t.delivery_unknown ? "warn" : ""),
-        metric("管理端写操作", num(t.admin_writes), "审计留痕", ""),
-        metric("活跃会话", num(ov.session_count), "内存/Redis 状态机", ""),
+        metric("近 30 分钟事件", num(msgs), "每分钟约 " + (msgs / 30).toFixed(1) + " 条", "accent"),
+        metric("投递成功率", rate.toFixed(1) + "%", (t.deliveries_ok || 0) + " 成功 / " + sent + " 次",
+               rate >= 99 ? "good" : rate >= 95 ? "warn" : "bad"),
+        metric("P50 延迟", latTxt(lat.p50), "一半的回复快于此", latTone(lat.p50)),
+        metric("P95 延迟", latTxt(lat.p95), "长尾体验看这个", latTone(lat.p95)),
+        metric("错误率", (ov.error_rate ?? 0) + "%", "失败 / 全部投递",
+               (ov.error_rate || 0) <= 1 ? "good" : (ov.error_rate || 0) <= 5 ? "warn" : "bad"),
+        metric("未知送达", num(t.delivery_unknown), "超时等不确定结果", t.delivery_unknown ? "warn" : ""),
       ].join("");
+
+      renderSpark(tr);
+      $("#ovTrafficSum").textContent = msgs + " 条";
       bars($("#ovTypes"), ov.by_type, "还没有事件");
+      const f = {};
+      (ft.items || []).forEach((x) => { f[x.name] = x.n; });
+      bars($("#ovFeatures"), f, "还没有可统计的指令");
       bars($("#ovErrors"), ov.by_error, "没有错误，很稳");
       $("#ovHealth").innerHTML = kv([
         ["运行模式", ov.mode],
@@ -151,6 +172,7 @@
         ["后台 ACK", ov.background_ack ? "开启" : "关闭"],
         ["Redis", ov.redis ? "已连接" : "未启用"],
         ["沙箱", ov.sandbox ? "是" : "否"],
+        ["延迟样本", (lat.n || 0) + " 次"],
         ["健康检查", ov.health && ov.health.ok ? "ok" : "异常"],
       ]);
       $("#ovRecent").innerHTML = ev.items.length
@@ -158,6 +180,20 @@
         : '<div class="empty">还没有事件</div>';
       renderChips();
     } catch (e) { toast(e.message, true); }
+  }
+
+  function renderSpark(traffic) {
+    const el = $("#ovTraffic");
+    if (!traffic.length) { el.innerHTML = '<div class="empty">还没有流量</div>'; return; }
+    const max = Math.max(1, ...traffic.map(([, n]) => n));
+    const cols = traffic.map(([, n]) => {
+      const h = Math.max(2, Math.round((n / max) * 100));
+      return `<span class="bar"><span class="col ${n ? "" : "zero"}" style="height:${h}%" title="${n} 条"></span></span>`;
+    }).join("");
+    el.innerHTML = cols;
+    const first = new Date(traffic[0][0] * 1000).toTimeString().slice(0, 5);
+    const last = new Date(traffic[traffic.length - 1][0] * 1000).toTimeString().slice(0, 5);
+    $("#ovTrafficAxis").innerHTML = `<span>${first}</span><span>${last}</span>`;
   }
 
   // ---------- 海边数据 ----------

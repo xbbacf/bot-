@@ -119,6 +119,29 @@ def make_admin_router(ctx, auth: AdminAuth, screens: dict, routes: dict) -> APIR
         items = await cp.events(min(max(limit, 1), 200), type)
         return {"items": _strip_full(items, _reveal(request))}
 
+    @r.get("/features")
+    async def features(request: Request, limit: int = 200):
+        """最近的事件里，哪些功能被用得最多（指令/按钮都算）。"""
+        auth.require(request)
+        items = await cp.events(min(max(limit, 1), 200), None)
+        counts: dict[str, int] = {}
+        for it in items:
+            text = (it.get("content") or "").strip()
+            data = it.get("button_data") or ""
+            key = ""
+            if text.startswith("/"):
+                key = text[1:].split()[0] if text[1:].strip() else ""
+            elif data.startswith("sea:"):
+                parts = data.split(":")
+                if len(parts) > 1:
+                    key = {"input": "输入", "nav": "菜单", "act": "动作",
+                           "toggle": "开关", "bindto": "发起绑定"}.get(parts[1], parts[1])
+            if key:
+                counts[key] = counts.get(key, 0) + 1
+        top = sorted(counts.items(), key=lambda x: -x[1])[:10]
+        return {"items": [{"name": k, "n": v} for k, v in top],
+                "scanned": len(items)}
+
     @r.get("/deliveries")
     async def deliveries(request: Request, limit: int = 50, unknown: bool = False):
         auth.require(request)
