@@ -375,8 +375,20 @@
   $("#evReload").addEventListener("click", loadEvents);
   $("#evType").addEventListener("keydown", (e) => { if (e.key === "Enter") loadEvents(); });
 
+  // ---------- 配色（液态玻璃三套：白 / 蓝 / 粉）----------
+  const THEMES = ["pearl", "blue", "pink"];
+  function applyTheme(t) {
+    if (!THEMES.includes(t)) t = "blue";
+    document.documentElement.dataset.theme = t;
+    try { localStorage.setItem("sea-theme", t); } catch { /* 隐私模式 */ }
+    $$("#themes button").forEach((b) => b.classList.toggle("on", b.dataset.theme === t));
+  }
+  $$("#themes button").forEach((b) =>
+    b.addEventListener("click", () => applyTheme(b.dataset.theme)));
+
   // ---------- 启动 ----------
   (async function boot() {
+    try { applyTheme(localStorage.getItem("sea-theme") || "blue"); } catch { applyTheme("blue"); }
     try {
       const me = await api("/auth/me");
       if (me.authenticated) showApp(me); else showLogin();

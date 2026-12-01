@@ -5,10 +5,17 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex,nofollow">
 <meta name="color-scheme" content="dark">
+<script>
+  try { document.documentElement.dataset.theme = localStorage.getItem("sea-theme") || "blue"; }
+  catch (e) { document.documentElement.dataset.theme = "blue"; }
+</script>
 <title>QQ Bot · 海边控制台</title>
 <link rel="stylesheet" href="/admin/style.css">
 </head>
 <body>
+<div class="bg" aria-hidden="true">
+  <span class="blob b1"></span><span class="blob b2"></span><span class="blob b3"></span>
+</div>
 
 <!-- 登录 -->
 <section id="login" class="login hidden">
@@ -53,6 +60,11 @@
       <button id="burger" class="btn ghost icon only-mobile" aria-label="菜单">☰</button>
       <h1 id="pageTitle">概览</h1>
       <div class="chips" id="chips"></div>
+      <div class="themes" id="themes" title="配色">
+        <button data-theme="pearl" aria-label="白">白</button>
+        <button data-theme="blue" aria-label="蓝">蓝</button>
+        <button data-theme="pink" aria-label="粉">粉</button>
+      </div>
     </header>
 
     <div class="content" id="content">
