@@ -27,8 +27,6 @@ from qqcore import (
     TokenManager,
     make_router,
 )
-import qqgroup_admin as ga
-from groupmode import ModeGate, ModeStore
 from qqcore.control import ControlPlane
 from qqcore.gateway import Gateway
 from seaside import Seaside
@@ -47,19 +45,11 @@ BTN_RE = re.compile(r"^act:([\w:.\-]+):v(\d+)$")
 CMD_RE = re.compile(r"^/act\s+([\w:.\-]+)\s*$")
 # 群消息里的 @机器人 前缀（<@!123456>）要先剥掉，否则 "/我的" 判断不出来
 MENTION_RE = re.compile(r"<@!?[^>]+>")
-# 群管指令（走 qqgroup_admin 的指令管道；/menu 留给老菜单，避免抢）
-GA_COMMANDS = {
-    "help", "info", "join", "approve", "mute", "unmute", "muteall",
-    "recall", "kick", "members", "blacklist", "strategies", "panel",
-    "everyone", "media", "card", "buttons",
-}
-# 切换模式的口令
-MODE_CMDS = {"/模式", "/mode", "/功能"}
-ADMIN_MENU_CMDS = {"/管理", "/群管菜单", "/admin"}
 
 
 def _clean_text(raw: str) -> str:
     return MENTION_RE.sub("", raw or "").replace("／", "/").strip()
+
 
 SCREENS = {
     "root": ("## 主菜单\n请选择一项：", (
@@ -79,27 +69,6 @@ ROUTES = {
     ("*", "menu"): "root",
     ("*", "nav:root"): "root",
 }
-
-
-ADMIN_MENU_TEXT = """**🛡 群管菜单**
-
-点按钮直接执行；管理类指令需要群主 / 管理员，机器人也要是群管理员。
-按不了的项会回一句说明，不会假装成功。"""
-
-
-def _admin_menu_keyboard() -> dict:
-    kb = ga.Keyboard()
-    kb.row(
-        ga.Button("📋 群信息", "/info", button_id="am_info", action_type=1),
-        ga.Button("📥 入群申请", "/join", button_id="am_join", action_type=1),
-        ga.Button("👥 成员", "/members", button_id="am_members", action_type=1),
-    )
-    kb.row(
-        ga.Button("🔇 禁言状态", "/muteall", button_id="am_muteall", action_type=1),
-        ga.Button("📱 指令面板", "/panel", button_id="am_panel", action_type=1),
-        ga.Button("📖 帮助", "/help", button_id="am_help", action_type=1),
-    )
-    return kb.build()
 
 
 class App:
@@ -131,28 +100,6 @@ class App:
         self.seaside = Seaside(
             os.getenv("SEASIDE_DB", str(Path(__file__).resolve().parent / "data" / "seaside.db"))
         )
-
-        # 群管：官方 v2 的群管理能力（禁言/审批/成员/撤回/@全体/图文卡片）
-        # 复用同一个 TokenManager 与 httpx 客户端，不额外取 token、不引入 aiohttp
-        extra_admins = {
-            x.strip() for x in (os.getenv("GROUP_ADMIN_EXTRA") or "").split(",") if x.strip()
-        }
-        transport = ga.ProjectTransport(self.tokens, base_url=self.s.api_base)
-        self.group_api = ga.GroupAdminAPI(
-            app_id=self.s.app_id, client_secret=self.s.app_secret,
-            transport=transport, token_provider=self.tokens.get,
-            base_url=self.s.api_base,
-        )
-        self.group_cmd = ga.GroupCommandHandler(self.group_api, extra_admins=extra_admins)
-        self.mode_gate = ModeGate(
-            self.group_api,
-            ModeStore(os.getenv("SEASIDE_DB",
-                                str(Path(__file__).resolve().parent / "data" / "seaside.db"))),
-            extra_admins=extra_admins,
-        )
-        # 成员变动 / 入群申请：只有订阅了 1<<24 才会收到，默认关闭
-        self.welcome = ga.WelcomeService(self.group_api)
-        self.joins = ga.JoinApprovalService(self.group_api)
 
         self.bus.on(self.handler)
 
@@ -187,109 +134,9 @@ class App:
 
         text0 = _clean_text(ev.content) if ev.content else ""
 
-        # 消息事件里带 member_role：群主/管理员说过话就记成已验证身份，
-        # 免得他点菜单按钮时还要查「成员信息」那个内邀接口。
-        if ev.kind == "group" and ev.user_role in ("owner", "admin") and ev.group_openid:
-            try:
-                await self.mode_gate.store.remember_owner(ev.group_openid, ev.user_openid or "")
-            except Exception:                     # noqa: BLE001
-                log.exception("记录群主身份失败")
-
-        # ②.2 机器人进群：发模式选择卡，由群主决定开哪套功能
-        if ev.kind == "notice" and ev.type == "GROUP_ADD_ROBOT" and ev.group_openid:
-            operator = ((ev.raw.get("d") or {}).get("op_member_openid") or "")
-            await self.mode_gate.on_bot_added(ev.group_openid, operator, ev.event_id)
+        # ②.5 海边模块优先接管：/我的 /投瓶 … 与 sea: 按钮
+        if await self.seaside.handle(ev, self._seaside_responder(ev)):
             return
-
-        # ②.2.1 成员进群欢迎 / 入群申请（需 QQ_INTENT_GROUP_MEMBER=true 且平台已授权）
-        if ev.kind == "notice" and ev.type == "GROUP_MEMBER_ADD":
-            try:
-                await self.welcome.on_member_add(ev.raw)
-            except Exception:                     # noqa: BLE001
-                log.exception("欢迎语发送失败")
-            return
-        if ev.kind == "notice" and ev.type == "GROUP_JOIN_REQUEST":
-            try:
-                await self.joins.on_join_request(ev.raw)
-            except Exception:                     # noqa: BLE001
-                log.exception("入群申请处理失败")
-            return
-
-        # ②.2.8 群管菜单按钮：data 就是指令文本，先解析点击者角色再执行
-        if ev.kind == "interaction" and (ev.button_data or "").startswith("/"):
-            if not await self.mode_gate.allows(ev.group_openid, "admin"):
-                await self._seaside_responder(ev)(
-                    text="🛡 本群现在是「海边模式」，群管功能没开。")
-                return
-            role = await self.mode_gate.resolve_role(ev.group_openid, ev.user_openid or "")
-            await self.group_cmd.dispatch_text(
-                ev.button_data,
-                group_openid=ev.group_openid or "",
-                event_id=ev.event_id or "",
-                author_openid=ev.user_openid or "",
-                author_role=role or "member",
-            )
-            return
-
-        # ②.3 模式卡按钮：先验身份（群主/管理员）再落库
-        if ev.kind == "interaction" and (ev.button_data or "").startswith("gm:"):
-            await self.mode_gate.handle_button(ev, self._seaside_responder(ev))
-            return
-
-        # ②.4 群主发 /模式：重发卡片
-        if ev.kind == "group" and text0 in MODE_CMDS:
-            await self.mode_gate.request_card(ev, self._seaside_responder(ev))
-            return
-
-        # ②.4.5 群管菜单
-        if ev.kind == "group" and text0 in ADMIN_MENU_CMDS:
-            if not await self.mode_gate.allows(ev.group_openid, "admin"):
-                await self._seaside_responder(ev)(
-                    text="🛡 本群现在是「海边模式」，群管功能没开。群主发 /模式 可切换。")
-                return
-            await self.send(ev, markdown={"content": ADMIN_MENU_TEXT},
-                            keyboard=_admin_menu_keyboard())
-            return
-
-        # ②.5 群里第一次交互：发一次模式卡，之后不再打扰
-        if ev.kind == "group" and text0:
-            try:
-                await self.mode_gate.maybe_first_card(ev, self._seaside_responder(ev))
-            except Exception:                     # noqa: BLE001
-                log.exception("首次模式卡发送失败")
-
-        # ②.6 按群模式决定两套功能各自可用
-        seaside_on, admin_on = True, True
-        if ev.group_openid:
-            seaside_on = await self.mode_gate.allows(ev.group_openid, "seaside")
-            admin_on = await self.mode_gate.allows(ev.group_openid, "admin")
-
-        if seaside_on:
-            if await self.seaside.handle(ev, self._seaside_responder(ev)):
-                return
-        elif text0.startswith("/") or (ev.button_data or "").startswith("sea:"):
-            await self._seaside_responder(ev)(
-                text="🌊 本群现在是「群管模式」，海边玩法没开。群主发 /模式 可切换。")
-            return
-
-        # ②.7 群管指令（/info /mute /join /everyone …）
-        if ev.kind == "group" and text0.startswith("/") and len(text0) > 1:
-            cmd_name = text0[1:].split()[0].lower()
-            if cmd_name in GA_COMMANDS:
-                if not admin_on:
-                    await self._seaside_responder(ev)(
-                        text="🛡 本群现在是「海边模式」，群管功能没开。群主发 /模式 可切换。")
-                    return
-                await self.group_cmd.dispatch_text(
-                    text0,
-                    group_openid=ev.group_openid or "",
-                    msg_id=ev.msg_id or "",
-                    event_id=ev.event_id or "",
-                    author_openid=ev.user_openid or "",
-                    author_role=ev.user_role or "member",
-                    mentions=ev.mentions,
-                )
-                return
 
         # ③ 群聊开了全量消息时，只放行 / 前缀，避免每句话都过状态机
         if ev.kind == "group" and ev.content and not text0.startswith("/"):
